@@ -92,9 +92,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Preferences = AppPreferences.Load();
 
         var version = Assembly.GetExecutingAssembly().GetName().Version;
-        // The assembly version stays strictly numeric (1.0.4.0); the beta label
+        // The assembly version stays strictly numeric (1.0.3.0); the beta label
         // is presentation only.
-        string numeric = version is null ? "1.0.4" : $"{version.Major}.{version.Minor}.{version.Build}";
+        string numeric = version is null ? "1.0.3" : $"{version.Major}.{version.Minor}.{version.Build}";
         VersionText = $"{numeric} Beta";
 
         // Restore the user's tuned filters and the preset chip they left lit.

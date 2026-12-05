@@ -2,7 +2,7 @@
 
 Real-time visual filters for the Roblox client, inspired by NVIDIA Freestyle.
 
-**Developer:** CortexDev · **Version:** 1.0.4 Beta · **License:** MIT
+**Developer:** CortexDev · **Version:** 1.0.3 Beta · **License:** MIT
 
 ## What it does
 
