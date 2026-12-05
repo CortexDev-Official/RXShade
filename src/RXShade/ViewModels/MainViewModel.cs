@@ -92,9 +92,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Preferences = AppPreferences.Load();
 
         var version = Assembly.GetExecutingAssembly().GetName().Version;
-        // The assembly version stays strictly numeric (1.0.2.0); the beta label
+        // The assembly version stays strictly numeric (1.0.4.0); the beta label
         // is presentation only.
-        string numeric = version is null ? "1.0.2" : $"{version.Major}.{version.Minor}.{version.Build}";
+        string numeric = version is null ? "1.0.4" : $"{version.Major}.{version.Minor}.{version.Build}";
         VersionText = $"{numeric} Beta";
 
         // Restore the user's tuned filters and the preset chip they left lit.
@@ -281,6 +281,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         try
         {
+            App.Note($"start: target='{target.DisplayName}' handle=0x{target.Handle.ToInt64():X}");
+
             Engine.StartCapture(target);
             _overlay.Start(target);
 
@@ -289,9 +291,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 : "Overlay active.";
 
             IsRunning = true;
+            App.Note("start: overlay active");
         }
         catch (Exception ex)
         {
+            App.Log(ex);
             StopCapture();
             StatusText = $"Could not start: {ex.Message}";
         }
@@ -299,12 +303,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public void StopCapture()
     {
+        App.Note("stop requested");
+
         _overlay.Stop();
         Engine.StopCapture();
 
         IsRunning = false;
         StatsText = string.Empty;
         StatusText = "Stopped.";
+
+        App.Note("stop complete");
     }
 
     private void OnTargetClosed()

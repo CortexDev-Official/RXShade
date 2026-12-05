@@ -4,6 +4,58 @@ All notable changes to RXShade are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 `MAJOR.MINOR.PATCH` with a beta label while the app is in public testing.
 
+## [1.0.4 Beta]
+
+Fixes the "only runs as administrator" problem. No shader or UI changes.
+
+### Fixed
+
+- **No administrator rights needed.** The one-file build unpacks its native
+  libraries (`PresentationNative_cor3`, `wpfgfx_cor3`, `D3DCompiler_47_cor3`,
+  `vcruntime140_cor3`) into `%TEMP%\.net\RXShade\` before starting. If that
+  folder cannot be written - locked-down temp, redirected temp, antivirus, or a
+  cache left behind by an earlier elevated run - the process exits before any
+  app code runs, which is why it appeared to need admin.
+  The installer now ships a normal folder build instead of the one-file build,
+  so the installed app extracts nothing and starts as a standard user.
+
+### Changed
+
+- Download is smaller: `RXShadeSetup.exe` is 52.7 MB (was 69.9 MB).
+- The portable one-file `RXShade.exe` is still built for convenience, but it
+  still unpacks to `%TEMP%` at launch and can fail on locked-down machines. The
+  installer is the supported download.
+
+## [1.0.3 Beta]
+
+Bug fix for the hang reported in issue #1. No shader or UI changes — output is
+identical to 1.0.2.
+
+### Fixed
+
+- **Hang when pressing Start (AppHangB1, cross-thread).** Two deadlocks:
+  - The frame pool was resized from inside its own `FrameArrived` callback.
+    Windows.Graphics.Capture holds an internal lock while raising that event, so
+    calling `Recreate` from the handler deadlocked against the pool. On a target
+    whose client size differs from the pool size — common on Windows 10 with
+    display scaling — this fired on the very first frame, so the app froze the
+    moment Start was pressed. The resize is now queued and runs on a thread-pool
+    thread after the callback returns.
+  - The UI thread created swap chains and resized outputs by taking the render
+    lock, which the render thread holds for a whole frame including Present. If
+    that frame stalled, the UI stopped pumping messages and Windows flagged a
+    cross-thread hang. Adding and resizing outputs is now queued and applied on
+    the render thread; removals wait at most 3 seconds, and read-only queries at
+    most 1 second, so the UI can never block indefinitely.
+- Capture start no longer runs `StartCapture` while holding the capture lock, so
+  a first frame delivered synchronously cannot contend for it.
+
+### Added
+
+- `error.log` now records capture start/stop and any start failure. The 1.0.2
+  report had no log at all because the app hung without throwing; the next
+  report will be diagnosable.
+
 ## [1.0.2 Beta]
 
 An interface and correctness pass. No shader changes: the picture RXShade

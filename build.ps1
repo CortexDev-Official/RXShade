@@ -1,6 +1,20 @@
 <#
 .SYNOPSIS
-    Builds RXShade as a self-contained single-file executable.
+    Builds RXShade for release.
+
+.DESCRIPTION
+    Produces two things in dist\:
+
+      dist\app\           normal folder build. Ships inside the installer.
+                          Extracts nothing at runtime, so it starts for a
+                          standard user on any machine.
+      dist\RXShade.exe    one-file portable build. Unpacks its native libraries
+                          into %TEMP% at launch, so it can fail on locked-down
+                          machines. Convenience only.
+
+    The installer is built from dist\app on purpose. Installing the one-file exe
+    would keep the %TEMP% unpack at every launch, which is what made 1.0.3 need
+    administrator rights on some machines.
 
 .EXAMPLE
     .\build.ps1
@@ -15,9 +29,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $project = Join-Path $PSScriptRoot 'src\RXShade\RXShade.csproj'
+$folderDir = Join-Path $OutputDir 'app'
 
 Write-Host 'RXShade build - CortexDev' -ForegroundColor Cyan
 Write-Host ('-' * 40)
+
+# Clean the folder build so a stale DLL from an older publish cannot be shipped.
+if (Test-Path $folderDir) { Remove-Item $folderDir -Recurse -Force }
 
 # These are also set in the csproj, but they MUST be repeated here: since
 # .NET 6, "dotnet publish" forces SelfContained=false unless -r or
@@ -30,7 +48,7 @@ dotnet publish $project `
     -p:PublishSingleFile=true `
     -o $OutputDir `
     --nologo
-if ($LASTEXITCODE -ne 0) { throw "Publish failed with exit code $LASTEXITCODE." }
+if ($LASTEXITCODE -ne 0) { throw "Single-file publish failed with exit code $LASTEXITCODE." }
 
 $exe = Join-Path $OutputDir 'RXShade.exe'
 if (-not (Test-Path $exe)) { throw "Expected executable not found at $exe" }
@@ -44,10 +62,38 @@ if ($sizeMb -lt 40) {
 }
 
 Write-Host ''
-Write-Host "Built: $exe  ($sizeMb MB, self-contained)" -ForegroundColor Green
+Write-Host "Portable: $exe  ($sizeMb MB)" -ForegroundColor Green
+
+# ---- Folder build (what the installer ships) -------------------------------
+Write-Host ''
+Write-Host 'Publishing folder build...' -ForegroundColor Cyan
+
+dotnet publish $project `
+    -c $Configuration `
+    -r win-x64 `
+    --self-contained true `
+    -p:PublishSingleFile=false `
+    -o $folderDir `
+    --nologo
+if ($LASTEXITCODE -ne 0) { throw "Folder publish failed with exit code $LASTEXITCODE." }
+
+$folderExe = Join-Path $folderDir 'RXShade.exe'
+if (-not (Test-Path $folderExe)) { throw "Expected executable not found at $folderExe" }
+
+# The folder build must NOT contain the bundled runtime single file, otherwise
+# we would just be shipping the extracting build again under a new name.
+$native = Get-ChildItem $folderDir -Filter 'PresentationNative_cor3.dll' -ErrorAction SilentlyContinue
+if (-not $native) {
+    throw "Folder build has no PresentationNative_cor3.dll - it was published as single-file, not as a folder."
+}
+
+$folderMb = [math]::Round((Get-ChildItem $folderDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+Write-Host "Folder:   $folderDir  ($folderMb MB, no runtime unpack)" -ForegroundColor Green
+Write-Host ''
+Write-Host 'Now compile the installer with installer\RXShade.iss - it packs dist\app.' -ForegroundColor Cyan
 
 if ($SelfTest) {
     Write-Host ''
     Write-Host 'Running pipeline self-test...' -ForegroundColor Cyan
-    & $exe --selftest 3
+    & $folderExe --selftest 3
 }

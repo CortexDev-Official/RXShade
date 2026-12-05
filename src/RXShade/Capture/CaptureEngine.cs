@@ -57,8 +57,19 @@ public sealed class CaptureEngine : IDisposable
     private GraphicsCaptureItem? _item;
     private Direct3D11CaptureFramePool? _framePool;
     private GraphicsCaptureSession? _session;
-    private SizeInt32 _poolSize;
     private bool _disposed;
+
+    // Pool size as interlocked longs so the callback thread can read it without
+    // taking _lock, and the resize thread can publish a new one.
+    private long _poolWidth;
+    private long _poolHeight;
+
+    // Deferred pool resize. See OnFrameArrived's finally block for why Recreate
+    // can never run inside the callback.
+    private long _pendingWidth;
+    private long _pendingHeight;
+    private int _recreatePending;
+    private int _recreateQueued;
 
     /// <summary>The Roblox window whose client-area crop is applied each frame.</summary>
     private IntPtr _targetWindow;
@@ -101,14 +112,19 @@ public sealed class CaptureEngine : IDisposable
 
     public void Start(CaptureTarget target, bool captureCursor, bool drawCaptureBorder)
     {
+        GraphicsCaptureSession session;
+
         lock (_lock)
         {
             StopCore();
 
             _item = target.CreateCaptureItem();
             _targetWindow = target.Handle;
-            _poolSize = _item.Size;
-            ContentSize = _poolSize;
+            var poolSize = _item.Size;
+            ContentSize = poolSize;
+            Interlocked.Exchange(ref _poolWidth, poolSize.Width);
+            Interlocked.Exchange(ref _poolHeight, poolSize.Height);
+            Interlocked.Exchange(ref _recreatePending, 0);
 
             _item.Closed += OnItemClosed;
 
@@ -119,15 +135,21 @@ public sealed class CaptureEngine : IDisposable
                 _winrtDevice,
                 DirectXPixelFormat.B8G8R8A8UIntNormalized,
                 FramePoolBuffers,
-                _poolSize);
+                poolSize);
 
             _framePool.FrameArrived += OnFrameArrived;
 
             _session = _framePool.CreateCaptureSession(_item);
+            session = _session;
             TrySetCursorCapture(_session, captureCursor);
             TrySetBorderRequired(_session, drawCaptureBorder);
-            _session.StartCapture();
         }
+
+        // Started outside _lock on purpose. StartCapture can deliver the first
+        // frame synchronously, and that callback runs the whole render pass -
+        // holding _lock across it would let a resize queued from inside the
+        // callback wait on a lock the UI thread is still holding.
+        session.StartCapture();
     }
 
     private void OnItemClosed(GraphicsCaptureItem sender, object args) => TargetClosed?.Invoke();
@@ -149,8 +171,11 @@ public sealed class CaptureEngine : IDisposable
 
             // WGC keeps handing back pool-sized textures after the window
             // shrinks, with stale pixels outside the live region. We crop to
-            // ContentSize now and resize the pool after releasing the frame.
-            if (contentSize.Width != _poolSize.Width || contentSize.Height != _poolSize.Height)
+            // ContentSize now and resize the pool AFTER this callback returns.
+            long poolW = Interlocked.Read(ref _poolWidth);
+            long poolH = Interlocked.Read(ref _poolHeight);
+
+            if (contentSize.Width != poolW || contentSize.Height != poolH)
             {
                 needsRecreate = true;
                 newSize = contentSize;
@@ -185,21 +210,63 @@ public sealed class CaptureEngine : IDisposable
         }
         finally
         {
+            // NEVER call Recreate (or take _lock) from inside FrameArrived.
+            //
+            // The frame pool holds an internal lock while it raises this event,
+            // so Recreate from inside the handler deadlocks against the pool
+            // itself. That is the 1.0.2 hang: on a window whose client size
+            // differs from the pool size (common on Windows 10 with DPI
+            // scaling), the very first frame triggered a Recreate and the app
+            // froze on Start. Queue the resize onto the pool instead, where it
+            // runs after this callback has returned.
             if (needsRecreate && !_disposed)
             {
+                Interlocked.Exchange(ref _pendingWidth, newSize.Width);
+                Interlocked.Exchange(ref _pendingHeight, newSize.Height);
+                Interlocked.Exchange(ref _recreatePending, 1);
+
+                if (Interlocked.Exchange(ref _recreateQueued, 1) == 0)
+                    ThreadPool.QueueUserWorkItem(_ => ApplyPendingRecreate());
+            }
+        }
+    }
+
+    /// <summary>
+    /// Resizes the frame pool on a pool thread, never on the WGC callback
+    /// thread. Safe to call concurrently; only one resize runs at a time.
+    /// </summary>
+    private void ApplyPendingRecreate()
+    {
+        try
+        {
+            while (!_disposed && Interlocked.Exchange(ref _recreatePending, 0) == 1)
+            {
+                int width = (int)Interlocked.Read(ref _pendingWidth);
+                int height = (int)Interlocked.Read(ref _pendingHeight);
+                if (width <= 0 || height <= 0) continue;
+
                 lock (_lock)
                 {
-                    if (_framePool is not null && !_disposed)
-                    {
-                        _poolSize = newSize;
-                        _framePool.Recreate(
-                            _winrtDevice,
-                            DirectXPixelFormat.B8G8R8A8UIntNormalized,
-                            FramePoolBuffers,
-                            newSize);
-                    }
+                    if (_disposed || _framePool is null) return;
+
+                    _framePool.Recreate(
+                        _winrtDevice,
+                        DirectXPixelFormat.B8G8R8A8UIntNormalized,
+                        FramePoolBuffers,
+                        new SizeInt32(width, height));
+
+                    Interlocked.Exchange(ref _poolWidth, width);
+                    Interlocked.Exchange(ref _poolHeight, height);
                 }
             }
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _recreateQueued, 0);
         }
     }
 
@@ -282,6 +349,10 @@ public sealed class CaptureEngine : IDisposable
 
     private void StopCore()
     {
+        // Cancel any queued pool resize so it cannot recreate a pool we just
+        // disposed.
+        Interlocked.Exchange(ref _recreatePending, 0);
+
         if (_session is not null)
         {
             _session.Dispose();

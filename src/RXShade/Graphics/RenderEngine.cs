@@ -71,7 +71,7 @@ public sealed class RenderEngine : IDisposable
     private readonly FilterPipeline _pipeline;
     private readonly CaptureEngine _capture;
 
-    private int _nextOutputId = 1;
+    private int _nextOutputId;
     private int _lastContentWidth;
     private int _lastContentHeight;
     private int _lastPassCount;
@@ -149,74 +149,178 @@ public sealed class RenderEngine : IDisposable
 
     // ---- Output surfaces ----------------------------------------------
 
+    private enum OutputOpKind { Add, Resize, Remove }
+
+    private readonly record struct OutputOp(
+        OutputOpKind Kind, int Id, IntPtr Hwnd, int Width, int Height,
+        bool AspectFit, bool UseComposition, int SyncInterval, int MaxFps);
+
+    private readonly List<OutputOp> _pendingOutputs = new();
+    private readonly object _pendingLock = new();
+
     /// <summary>
     /// Registers a window to receive the filtered frame.
+    ///
+    /// QUEUED, NOT APPLIED HERE. The render thread holds _renderLock for the
+    /// whole pipeline, so creating the swap chain synchronously from the UI
+    /// thread blocks it - and if that thread is busy presenting, the UI stops
+    /// pumping messages and Windows reports AppHangB1 (cross-thread). The
+    /// presenter is built on the render thread on the next frame instead.
     /// </summary>
-    /// <param name="useComposition">
-    /// True for the click-through overlay, which presents through
-    /// DirectComposition so DWM handles it as a hardware layer.
-    /// </param>
     /// <param name="maxFps">0 for unlimited; otherwise cap this output's present rate.</param>
     public int AddOutput(
         IntPtr hwnd, int width, int height,
         bool aspectFit, bool useComposition, int syncInterval, int maxFps = 0)
     {
-        lock (_renderLock)
-        {
-            var presenter = new Presenter(_gfx, hwnd, width, height, useComposition)
-            {
-                SyncInterval = syncInterval
-            };
+        int id = Interlocked.Increment(ref _nextOutputId);
 
-            int id = _nextOutputId++;
-            _outputs[id] = new Output
-            {
-                Id = id,
-                Presenter = presenter,
-                AspectFit = aspectFit,
-                MinIntervalTicks = maxFps > 0 ? Stopwatch.Frequency / maxFps : 0
-            };
-            return id;
+        lock (_pendingLock)
+        {
+            _pendingOutputs.Add(new OutputOp(
+                OutputOpKind.Add, id, hwnd, width, height,
+                aspectFit, useComposition, syncInterval, maxFps));
         }
+
+        return id;
     }
 
     public void ResizeOutput(int id, int width, int height)
     {
-        lock (_renderLock)
+        lock (_pendingLock)
         {
-            if (_outputs.TryGetValue(id, out var output))
-                output.Presenter.Resize(width, height);
+            _pendingOutputs.Add(new OutputOp(OutputOpKind.Resize, id, IntPtr.Zero, width, height,
+                false, false, 0, 0));
         }
     }
 
+    /// <summary>
+    /// Removes an output. Applied synchronously within a bounded wait, because
+    /// the caller is usually about to destroy the HWND the swap chain presents
+    /// to; deferring this would let the render thread present into a dead
+    /// window.
+    /// </summary>
     public void RemoveOutput(int id)
     {
-        lock (_renderLock)
+        bool locked = false;
+        try
         {
+            Monitor.TryEnter(_renderLock, TimeSpan.FromSeconds(3), ref locked);
+
+            if (!locked)
+            {
+                App.Log(new TimeoutException(
+                    $"RemoveOutput({id}) timed out waiting for the render thread; presenter left in place."));
+                return;
+            }
+
+            ApplyPendingOutputsCore();
+
             if (_outputs.Remove(id, out var output))
                 output.Dispose();
+        }
+        finally
+        {
+            if (locked) Monitor.Exit(_renderLock);
+        }
+    }
+
+    /// <summary>
+    /// Drains queued add/resize work. The caller must hold _renderLock.
+    /// </summary>
+    private void ApplyPendingOutputsCore()
+    {
+        OutputOp[] ops;
+        lock (_pendingLock)
+        {
+            if (_pendingOutputs.Count == 0) return;
+            ops = _pendingOutputs.ToArray();
+            _pendingOutputs.Clear();
+        }
+
+        foreach (var op in ops)
+        {
+            try
+            {
+                switch (op.Kind)
+                {
+                    case OutputOpKind.Add:
+                        if (_outputs.ContainsKey(op.Id)) break;
+
+                        var presenter = new Presenter(_gfx, op.Hwnd, op.Width, op.Height, op.UseComposition)
+                        {
+                            SyncInterval = op.SyncInterval
+                        };
+
+                        _outputs[op.Id] = new Output
+                        {
+                            Id = op.Id,
+                            Presenter = presenter,
+                            AspectFit = op.AspectFit,
+                            MinIntervalTicks = op.MaxFps > 0 ? Stopwatch.Frequency / op.MaxFps : 0
+                        };
+                        break;
+
+                    case OutputOpKind.Resize:
+                        if (_outputs.TryGetValue(op.Id, out var resized))
+                            resized.Presenter.Resize(op.Width, op.Height);
+                        break;
+
+                    case OutputOpKind.Remove:
+                        if (_outputs.Remove(op.Id, out var removed))
+                            removed.Dispose();
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                // One bad output must not take the render loop down with it.
+                App.Log(ex);
+            }
         }
     }
 
     /// <summary>Which presentation path an output ended up using.</summary>
-    public string GetOutputPath(int id)
+    public string GetOutputPath(int id) => WithRenderLock("GetOutputPath", () =>
     {
-        lock (_renderLock)
-        {
-            if (!_outputs.TryGetValue(id, out var output)) return "unknown";
-            return output.Presenter.Path switch
-            {
-                PresentPath.Composition => "DirectComposition (hardware layer)",
-                PresentPath.FlipModel => "flip model",
-                _ => "layered bitblt (SLOW fallback)"
-            };
-        }
-    }
+        ApplyPendingOutputsCore();
 
-    public bool OutputUsesLegacySwapEffect(int id)
+        if (!_outputs.TryGetValue(id, out var output)) return "unknown";
+        return output.Presenter.Path switch
+        {
+            PresentPath.Composition => "DirectComposition (hardware layer)",
+            PresentPath.FlipModel => "flip model",
+            _ => "layered bitblt (SLOW fallback)"
+        };
+    }, "unknown");
+
+    public bool OutputUsesLegacySwapEffect(int id) => WithRenderLock("OutputUsesLegacySwapEffect", () =>
     {
-        lock (_renderLock)
-            return _outputs.TryGetValue(id, out var output) && output.Presenter.UsesLegacySwapEffect;
+        ApplyPendingOutputsCore();
+        return _outputs.TryGetValue(id, out var output) && output.Presenter.UsesLegacySwapEffect;
+    }, false);
+
+    /// <summary>
+    /// Runs a short read-only query under _renderLock, but never blocks the
+    /// caller indefinitely. These are called from the UI thread, and waiting
+    /// forever on the render thread is what turns a slow frame into AppHangB1.
+    /// </summary>
+    private T WithRenderLock<T>(string what, Func<T> body, T fallback)
+    {
+        bool locked = false;
+        try
+        {
+            Monitor.TryEnter(_renderLock, TimeSpan.FromSeconds(1), ref locked);
+            return locked ? body() : fallback;
+        }
+        catch (Exception ex)
+        {
+            App.Log(ex);
+            return fallback;
+        }
+        finally
+        {
+            if (locked) Monitor.Exit(_renderLock);
+        }
     }
 
     // ---- Render loop ---------------------------------------------------
@@ -227,7 +331,14 @@ public sealed class RenderEngine : IDisposable
 
         lock (_renderLock)
         {
-            if (_disposed || _faulted || _outputs.Count == 0) return;
+            if (_disposed || _faulted) return;
+
+            // Queued from the UI thread. Must run before the output count check,
+            // otherwise a frame arriving before any output exists would leave
+            // the queue stuck and the overlay would never get a presenter.
+            ApplyPendingOutputsCore();
+
+            if (_outputs.Count == 0) return;
 
             // Time spent inside the capture callback. If this approaches one
             // refresh interval we are the reason frames are being missed; if it
@@ -362,6 +473,8 @@ public sealed class RenderEngine : IDisposable
 
         lock (_renderLock)
         {
+            ApplyPendingOutputsCore();
+
             foreach (var output in _outputs.Values)
                 output.Dispose();
             _outputs.Clear();

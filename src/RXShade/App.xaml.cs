@@ -60,4 +60,25 @@ public partial class App : Application
             // a full disk, or a malformed path all fail silently here).
         }
     }
+
+    /// <summary>
+    /// Appends a plain line to the log.
+    ///
+    /// Added after a 1.0.2 bug report arrived with no error.log at all: the app
+    /// hung without throwing, so there was nothing to record. A short trail of
+    /// start/stop events makes the next report diagnosable.
+    /// </summary>
+    internal static void Note(string message)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+            File.AppendAllText(LogPath,
+                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}");
+        }
+        catch (Exception)
+        {
+            // Same rule as Log: diagnostics must never be fatal.
+        }
+    }
 }
