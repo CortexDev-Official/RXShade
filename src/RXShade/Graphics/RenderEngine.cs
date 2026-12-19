@@ -42,6 +42,13 @@ public sealed class RenderEngine : IDisposable
         /// <summary>0 = present every frame. Otherwise the minimum gap between presents.</summary>
         public long MinIntervalTicks { get; init; }
 
+        /// <summary>
+        /// Set while the output window is hidden. Presenting to an invisible
+        /// swap chain still costs a fullscreen blit and a Present, which is pure
+        /// waste when nothing on screen can show the result.
+        /// </summary>
+        public volatile bool Paused;
+
         private long _nextPresentTicks;
 
         /// <summary>
@@ -279,6 +286,21 @@ public sealed class RenderEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Stops presenting to a hidden output, or resumes when it is shown again.
+    /// Cheap flag flip; the render loop reads it without taking a lock.
+    /// </summary>
+    public void SetOutputPaused(int id, bool paused)
+    {
+        if (id < 0) return;
+        WithRenderLock("SetOutputPaused", () =>
+        {
+            ApplyPendingOutputsCore();
+            if (_outputs.TryGetValue(id, out var output)) output.Paused = paused;
+            return true;
+        }, false);
+    }
+
     /// <summary>Which presentation path an output ended up using.</summary>
     public string GetOutputPath(int id) => WithRenderLock("GetOutputPath", () =>
     {
@@ -298,6 +320,20 @@ public sealed class RenderEngine : IDisposable
         ApplyPendingOutputsCore();
         return _outputs.TryGetValue(id, out var output) && output.Presenter.UsesLegacySwapEffect;
     }, false);
+
+    /// <summary>
+    /// Which present path an output actually got. Used by the overlay to decide
+    /// whether a hardware-composited overlay was available or whether it had to
+    /// fall back to the slow layered path.
+    /// </summary>
+    public PresentPath? GetOutputPathKind(int id) => WithRenderLock<PresentPath?>(
+        "GetOutputPathKind",
+        () =>
+        {
+            ApplyPendingOutputsCore();
+            return _outputs.TryGetValue(id, out var output) ? output.Presenter.Path : null;
+        },
+        null);
 
     /// <summary>
     /// Runs a short read-only query under _renderLock, but never blocks the
@@ -380,6 +416,7 @@ public sealed class RenderEngine : IDisposable
                 long nowTicks = _clock.ElapsedTicks;
                 foreach (var target in _outputs.Values)
                 {
+                    if (target.Paused) continue;
                     if (!target.ShouldPresent(nowTicks)) continue;
 
                     _pipeline.BlitToPresenter(target.Presenter, output, target.AspectFit);

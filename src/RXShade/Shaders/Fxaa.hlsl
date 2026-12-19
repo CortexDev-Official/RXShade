@@ -13,7 +13,7 @@
 #define FXAA_EDGE_THRESHOLD     0.125
 #define FXAA_EDGE_THRESHOLD_MIN 0.0312
 #define FXAA_SEARCH_STEPS       12
-#define FXAA_SUBPIX_QUALITY     0.75
+#define FXAA_SUBPIX_QUALITY     0.50
 
 // Step multipliers: fine near the origin, coarse further out, so long edges
 // terminate in a bounded number of taps.
@@ -26,7 +26,7 @@ static const float FXAA_STEP[FXAA_SEARCH_STEPS] =
 // monotonic luma, not a colorimetric one.
 float FxaaLuma(float3 c)
 {
-    return sqrt(Luma(c));
+    return sqrt(max(Luma(c), 0.0));
 }
 
 float4 PSMain(PSInput input) : SV_Target
@@ -78,8 +78,8 @@ float4 PSMain(PSInput input) : SV_Target
 
     bool isHorizontal = edgeH >= edgeV;
 
-    float luma1 = isHorizontal ? lumaD : lumaL;
-    float luma2 = isHorizontal ? lumaU : lumaR;
+    float luma1 = isHorizontal ? lumaU : lumaL;
+    float luma2 = isHorizontal ? lumaD : lumaR;
     float gradient1 = luma1 - lumaC;
     float gradient2 = luma2 - lumaC;
 
@@ -113,29 +113,21 @@ float4 PSMain(PSInput input) : SV_Target
     bool reached1 = abs(lumaEnd1) >= gradientScaled;
     bool reached2 = abs(lumaEnd2) >= gradientScaled;
 
-    if (!reached1) uv1 -= offset;
-    if (!reached2) uv2 += offset;
-
-    if (!(reached1 && reached2))
+    [loop]
+    for (int i = 1; i < FXAA_SEARCH_STEPS; i++)
     {
-        [loop]
-        for (int i = 2; i < FXAA_SEARCH_STEPS; i++)
+        if (reached1 && reached2) break;
+        if (!reached1)
         {
-            if (!reached1)
-            {
-                lumaEnd1 = FxaaLuma(SampleSrc(uv1)) - lumaLocalAverage;
-                reached1 = abs(lumaEnd1) >= gradientScaled;
-            }
-            if (!reached2)
-            {
-                lumaEnd2 = FxaaLuma(SampleSrc(uv2)) - lumaLocalAverage;
-                reached2 = abs(lumaEnd2) >= gradientScaled;
-            }
-
-            if (!reached1) uv1 -= offset * FXAA_STEP[i];
-            if (!reached2) uv2 += offset * FXAA_STEP[i];
-
-            if (reached1 && reached2) break;
+            uv1 -= offset * FXAA_STEP[i];
+            lumaEnd1 = FxaaLuma(SampleSrc(uv1)) - lumaLocalAverage;
+            reached1 = abs(lumaEnd1) >= gradientScaled;
+        }
+        if (!reached2)
+        {
+            uv2 += offset * FXAA_STEP[i];
+            lumaEnd2 = FxaaLuma(SampleSrc(uv2)) - lumaLocalAverage;
+            reached2 = abs(lumaEnd2) >= gradientScaled;
         }
     }
 

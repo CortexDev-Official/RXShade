@@ -4,9 +4,73 @@ All notable changes to RXShade are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 `MAJOR.MINOR.PATCH` with a beta label while the app is in public testing.
 
+## [1.0.4 Beta]
+
+### Changed
+
+- Bundle the supported .NET 10 LTS runtime instead of .NET 8. Build from source with the .NET 10 SDK.
+- Refine all nine capture-only filters and rebalance the eight presets. Bloom retains a tight core and broad halo; grading and sharpening limit harsh clipping and edge halos.
+- Replace em dashes in app text and active documentation with plain hyphens.
+- Update filter descriptions and the 18-pass all-effects count. Remove historical performance figures that do not describe this release.
+
+### Fixed
+
+- Reset all restores defaults even after manual edits have already cleared the preset to Off.
+- The Live badge updates when applying a preset as well as when editing individual filters.
+- Starting or stopping an overlay preserves its passthrough suppression, so a paused session does not create a visible duplicate over the game.
+
+### Added
+
+- Focused UI-state regression checks that do not load or save user preferences.
+- Expanded synthetic D3D11 checks and separate owned-window capture checks.
+
 ## [1.0.3 Beta]
 
-Bug fix release. No shader or UI changes — output is identical to 1.0.2.
+Reliability and performance fixes for issues #1 and #2. No shader changes - the
+filtered picture is identical.
+
+### Fixed
+
+- **Game control restored.** 1.0.4 briefly moved the overlay to
+  DirectComposition, and that stopped forwarding mouse input to the game. The
+  overlay is back on a click-through window, and the fast path is now verified at
+  runtime with `WindowFromPoint` before it is trusted.
+- **Framerate when no filter is on.** Filtering off was never free: the app still
+  captured the window and drew a fullscreen duplicate of the game over the game.
+  Capture now stops completely while every filter is off, so the game runs
+  exactly as if RXShade were not running. Capture restarts on its own the moment
+  a filter is switched on.
+- **Framerate with filters on.** Investigated: on a 100 Hz display the output
+  sits at about half the refresh, which is the signature of a present that misses
+  every vblank. Two faster non-layered overlay variants were tried and both cost
+  the game its mouse input, so they were reverted. The overlay stays layered and
+  click-through; the remaining cost is being narrowed down with the new
+  rendered/delivered counters rather than guessed at.
+- Hidden overlay outputs no longer present at all (covers Alt-Tab and a
+  minimised game).
+
+### Safety
+
+- The overlay is always a layered click-through window. Two attempts at a faster
+  non-layered window made the game lose mouse control, so speed is not traded
+  against input any more.
+- **Exclusive fullscreen is detected.** Windows.Graphics.Capture cannot read a
+  fullscreen surface: it returns black frames and throttles delivery to roughly
+  half the refresh rate (a 100 Hz display delivered 50 fps). RXShade now detects
+  this at Start and says so instead of showing a black overlay. Set Roblox to
+  Windowed or Borderless.
+
+### Changed
+
+- The footer shows `capture paused` instead of a stale `0/50 fps` when nothing is
+  being captured.
+
+### Added
+
+- `error.log` records the overlay path, whether input passed the runtime check,
+  and - on stop - rendered vs delivered fps plus CPU/GPU milliseconds.
+
+### Hang and startup fixes
 
 ### Fixed
 
@@ -14,8 +78,8 @@ Bug fix release. No shader or UI changes — output is identical to 1.0.2.
   - The frame pool was resized from inside its own `FrameArrived` callback.
     Windows.Graphics.Capture holds an internal lock while raising that event, so
     calling `Recreate` from the handler deadlocked against the pool. On a target
-    whose client size differs from the pool size — common on Windows 10 with
-    display scaling — this fired on the very first frame, so the app froze the
+    whose client size differs from the pool size - common on Windows 10 with
+    display scaling - this fired on the very first frame, so the app froze the
     moment Start was pressed. The resize is now queued and runs on a thread-pool
     thread after the callback returns.
   - The UI thread created swap chains and resized outputs by taking the render
@@ -29,8 +93,8 @@ Bug fix release. No shader or UI changes — output is identical to 1.0.2.
 - **No administrator rights needed.** The one-file build unpacks its native
   libraries (`PresentationNative_cor3`, `wpfgfx_cor3`, `D3DCompiler_47_cor3`,
   `vcruntime140_cor3`) into `%TEMP%\.net\RXShade\` before starting. If that
-  folder cannot be written — locked-down temp, redirected temp, antivirus, or a
-  cache left behind by an earlier elevated run — the process exits before any app
+  folder cannot be written - locked-down temp, redirected temp, antivirus, or a
+  cache left behind by an earlier elevated run - the process exits before any app
   code runs, which is why it appeared to need admin. The installer now ships a
   normal folder build instead of the one-file build, so the installed app
   extracts nothing and starts as a standard user.
@@ -68,7 +132,7 @@ produces is identical to 1.0.1, so existing looks are unaffected.
   loads; unknown keys are ignored individually rather than discarding the file.
 - **The preset chip no longer lies.** It used to stay lit after the user edited
   a filter by hand, so the UI could read "Vivid" while showing something else.
-  Brightness and presence were the same signal for two different meanings —
+  Brightness and presence were the same signal for two different meanings -
   "this is a preset" and "this preset is currently applied". Any manual change
   now clears the chip, because the preset has stopped describing the picture.
 - **The Help panel no longer needs scrolling.** It was taller than the window at
@@ -77,7 +141,7 @@ produces is identical to 1.0.1, so existing looks are unaffected.
   line. Measured: the card needs 387px in a 610px viewport, so it also fits at
   the minimum window height (580px).
 - **"Water" now means water.** The old Water preset set Ripple to 0 and
-  Reflection sharpness to 100 — a dead-flat, fully sharp mirror, which is a
+  Reflection sharpness to 100 - a dead-flat, fully sharp mirror, which is a
   polished floor rather than water. It is now **Mirror**, and **Water** is a new
   preset that actually ripples.
 - A resource lookup that could silently fail is gone: the scrollbar template no
@@ -90,7 +154,7 @@ produces is identical to 1.0.1, so existing looks are unaffected.
 - The portable single-file `RXShade.exe` unpacks four native libraries
   (`wpfgfx_cor3`, `PresentationNative_cor3`, `D3DCompiler_47_cor3`,
   `vcruntime140_cor3`) into `%TEMP%\.net\RXShade\` before it starts. This is
-  unavoidable for a one-file self-contained WPF app — the libraries are native
+  unavoidable for a one-file self-contained WPF app - the libraries are native
   and cannot be loaded out of the bundle in place, and publishing without the
   extraction emits them as loose files, at which point it is no longer one file.
   If `%TEMP%` is locked down (Controlled Folder Access, a redirected or

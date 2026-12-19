@@ -189,7 +189,7 @@
                                 <UniformGrid Columns="2" Margin="0,0,0,2">
                                     <RadioButton Content="Crisp" GroupName="Preset" Style="{StaticResource PresetChip}"
                                                  Margin="0,0,3,6"
-                                                 ToolTip="Clean and legible. Sharpening plus anti-aliasing, no colour shift — built for actually playing."
+                                                 ToolTip="Clean and legible. Sharpening plus anti-aliasing, no colour shift - built for actually playing."
                                                  IsChecked="{Binding ActivePreset, Converter={StaticResource PresetMatch}, ConverterParameter=Crisp}"/>
                                     <RadioButton Content="Vivid" GroupName="Preset" Style="{StaticResource PresetChip}"
                                                  Margin="3,0,0,6"
@@ -197,7 +197,7 @@
                                                  IsChecked="{Binding ActivePreset, Converter={StaticResource PresetMatch}, ConverterParameter=Vivid}"/>
                                     <RadioButton Content="Cinematic" GroupName="Preset" Style="{StaticResource PresetChip}"
                                                  Margin="0,0,3,6"
-                                                 ToolTip="Film emulation — desaturated and contrasty, with vignette, defocus and grain."
+                                                 ToolTip="Film emulation - desaturated and contrasty, with vignette, defocus and grain."
                                                  IsChecked="{Binding ActivePreset, Converter={StaticResource PresetMatch}, ConverterParameter=Cinematic}"/>
                                     <RadioButton Content="Dreamy" GroupName="Preset" Style="{StaticResource PresetChip}"
                                                  Margin="3,0,0,6"
@@ -927,7 +927,7 @@
 
                             <TextBlock Style="{StaticResource LabelText}" FontSize="12.5"
                                        TextWrapping="Wrap" LineHeight="19" Margin="0,8,0,0"
-                                       Text="Pick a preset, then open only the filters you want to tune — each one reveals its sliders while it is switched on."/>
+                                       Text="Pick a preset, then open only the filters you want to tune - each one reveals its sliders while it is switched on."/>
 
                             <Border Background="{DynamicResource BgSurfaceAlt}" CornerRadius="8"
                                     BorderBrush="{DynamicResource BorderSoft}" BorderThickness="1"
@@ -937,7 +937,7 @@
                                                FontWeight="SemiBold" FontSize="12.5"/>
                                     <TextBlock Style="{StaticResource CaptionText}" FontSize="11.5"
                                                TextWrapping="Wrap" LineHeight="18" Margin="0,4,0,0"
-                                               Text="It reads the pixels Windows has already composited for the Roblox window — the same API behind OBS and Game Bar. No DLL is injected, Roblox's memory is never read or written, input is never hooked, and no game file is touched. The overlay is click-through, so your clicks and keys go straight to the game."/>
+                                               Text="It reads the pixels Windows has already composited for the Roblox window - the same API behind OBS and Game Bar. No DLL is injected, Roblox's memory is never read or written, input is never hooked, and no game file is touched. The overlay is click-through, so your clicks and keys go straight to the game."/>
                                 </StackPanel>
                             </Border>
 

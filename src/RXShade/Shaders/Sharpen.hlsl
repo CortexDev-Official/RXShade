@@ -51,8 +51,12 @@ float4 PSMain(PSInput input) : SV_Target
 
     // peak maps sharpness 0..1 onto the kernel's negative lobe.
     float peak = -1.0 / lerp(8.0, 5.0, sharpness);
-    float3 w = amp * peak;
+    float w = Luma(amp) * peak;
 
     float3 result = (b * w + d * w + f * w + h * w + e) * rcp(1.0 + 4.0 * w);
-    return float4(saturate(result), 1.0);
+    float3 localMin = min(e, min(min(b, d), min(f, h)));
+    float3 localMax = max(e, max(max(b, d), max(f, h)));
+    float3 allowance = (localMax - localMin) * 0.06;
+    result = clamp(result, max(localMin - allowance, 0.0), localMax + allowance);
+    return float4(saturate(lerp(e, result, sharpness)), 1.0);
 }

@@ -30,6 +30,19 @@ public sealed class OverlayController : IDisposable
     private bool _visible;
     private bool _disposed;
 
+    /// <summary>
+    /// True while every filter is off. The overlay then shows an identical copy
+    /// of the game, so drawing it is pure cost - and on a high-refresh display
+    /// that cost is the difference between 240 fps and ~60. Hidden entirely.
+    /// </summary>
+    private bool _suppress;
+
+    /// <summary>True when the overlay had to fall back to a WS_EX_LAYERED window.</summary>
+    private bool _usingLayered = true;
+
+    /// <summary>Set once the fast path has been checked for input pass-through.</summary>
+    private bool _inputChecked = true;
+
     /// <summary>Raised when the target window disappears while the overlay is up.</summary>
     public event Action? TargetLost;
 
@@ -38,11 +51,36 @@ public sealed class OverlayController : IDisposable
     /// <summary>True when DXGI refused a flip-model swap chain on the layered window.</summary>
     public bool UsesLegacySwapEffect { get; private set; }
 
+    /// <summary>Which presentation path the overlay ended up on.</summary>
+    public PresentPath Path { get; private set; }
+
     public OverlayController(RenderEngine engine)
     {
         _engine = engine;
         _tracker = new DispatcherTimer(DispatcherPriority.Render) { Interval = TrackInterval };
         _tracker.Tick += (_, _) => Track();
+    }
+
+    /// <summary>
+    /// Tells the overlay whether anything is actually being filtered. When it is
+    /// not, the window is hidden and stops being composited: the user sees the
+    /// real game with no fullscreen duplicate on top of it.
+    /// </summary>
+    public void SetPassthrough(bool passthrough)
+    {
+        if (_suppress == passthrough) return;
+        _suppress = passthrough;
+
+        if (passthrough)
+        {
+            SetVisible(false);
+            _engine.SetOutputPaused(_outputId, true);
+        }
+        else
+        {
+            // A filter was switched on; the next Track tick shows the overlay.
+            _engine.SetOutputPaused(_outputId, false);
+        }
     }
 
     public void Start(CaptureTarget target)
@@ -53,35 +91,117 @@ public sealed class OverlayController : IDisposable
         if (!NativeMethods.TryGetClientRectOnScreen(target.Handle, out var rect) || rect.Width < 2 || rect.Height < 2)
             throw new InvalidOperationException("The target window has no visible client area to cover.");
 
-        // MUST stay on the WS_EX_LAYERED path, even though it is the slower one.
-        //
-        // Reliable click-through needs WS_EX_LAYERED: WS_EX_TRANSPARENT alone on
-        // a non-layered top-level window does not pass mouse input through, and
-        // WM_NCHITTEST -> HTTRANSPARENT is not enough on its own either.
-        // DirectComposition would be considerably faster but requires
-        // WS_EX_NOREDIRECTIONBITMAP, which is mutually exclusive with
-        // WS_EX_LAYERED - and an overlay that swallows every click makes the
-        // game unplayable, which is far worse than a slower present path.
+        CreateOverlay(rect);
+
+        _lastBounds = rect;
+
+        App.Note($"overlay: path={Path}, suppressed={_suppress}");
+
+        if (_suppress)
+        {
+            // Nothing is being filtered, so there is nothing to show - and
+            // nothing to draw for.
+            _visible = false;
+            _engine.SetOutputPaused(_outputId, true);
+        }
+        else
+        {
+            _window!.Show();
+            _visible = true;
+
+            // Must be shown before the check: WindowFromPoint ignores hidden
+            // windows, so testing while hidden always "passes".
+            if (!VerifyInputPasses(rect)) RebuildLayered(rect);
+        }
+
+        _tracker.Start();
+    }
+
+    /// <summary>
+    /// Builds the overlay as a layered click-through window.
+    ///
+    /// This is the only form Windows reliably passes input through. Two attempts
+    /// at a faster non-layered window both ended with the game losing mouse
+    /// control, so speed is no longer traded against input: an overlay you
+    /// cannot play behind is unusable regardless of framerate.
+    /// </summary>
+    private void CreateOverlay(NativeMethods.RECT rect)
+    {
+        CreateLayered(rect);
+    }
+
+    private void CreateLayered(NativeMethods.RECT rect)
+    {
         _window = new Win32Window(
             "RXShade Overlay",
             rect.Left, rect.Top, rect.Width, rect.Height,
-            clickThrough: true, topMost: true, toolWindow: true, forComposition: false);
+            clickThrough: true, topMost: true, toolWindow: true,
+            forComposition: false, layered: true);
 
-        // preferFlipModel: false - WS_EX_LAYERED windows cannot host a
-        // flip-model swap chain, DXGI returns DXGI_ERROR_INVALID_CALL.
-        // syncInterval 0: never block the capture thread on vblank. See
-        // Presenter.SyncInterval - waiting here pins output to half the
-        // display's refresh rate without preventing any tearing.
         _outputId = _engine.AddOutput(
             _window.Handle, rect.Width, rect.Height,
             aspectFit: false, useComposition: false, syncInterval: 0);
 
-        UsesLegacySwapEffect = _engine.OutputUsesLegacySwapEffect(_outputId);
+        Path = PresentPath.LayeredBitblt;
+        UsesLegacySwapEffect = true;
+        _usingLayered = true;
+        _inputChecked = true;
+    }
 
-        _lastBounds = rect;
-        _window.Show();
-        _visible = true;
-        _tracker.Start();
+    /// <summary>
+    /// Confirms the fast overlay does not swallow clicks. Returns false when
+    /// Windows reports the overlay itself under the pointer, which means input
+    /// would never reach the game.
+    /// </summary>
+    private bool VerifyInputPasses(NativeMethods.RECT rect)
+    {
+        if (_usingLayered || _inputChecked || _window is null) return true;
+
+        _inputChecked = true;
+
+        var probe = new NativeMethods.POINT
+        {
+            X = rect.Left + rect.Width / 2,
+            Y = rect.Top + rect.Height / 2
+        };
+
+        IntPtr hit = NativeMethods.WindowFromPoint(probe);
+
+        if (hit == _window.Handle)
+        {
+            App.Note("overlay: input would be blocked by the fast window, switching to layered");
+            return false;
+        }
+
+        App.Note("overlay: fast path verified, input passes through");
+        return true;
+    }
+
+    /// <summary>Rebuilds the overlay as a layered window, mid-session.</summary>
+    private void RebuildLayered(NativeMethods.RECT rect)
+    {
+        bool wasVisible = _visible;
+
+        _engine.RemoveOutput(_outputId);
+        _outputId = -1;
+
+        _window?.Hide();
+        _window?.Dispose();
+        _window = null;
+
+        CreateLayered(rect);
+
+        if (wasVisible && !_suppress)
+        {
+            _window!.Show();
+            _visible = true;
+            _engine.SetOutputPaused(_outputId, false);
+        }
+        else
+        {
+            _visible = false;
+            _engine.SetOutputPaused(_outputId, true);
+        }
     }
 
     public void Stop()
@@ -98,6 +218,7 @@ public sealed class OverlayController : IDisposable
         _window = null;
         _target = null;
         _visible = false;
+        _outputId = -1;
     }
 
     private void Track()
@@ -107,6 +228,14 @@ public sealed class OverlayController : IDisposable
         if (!_target.IsAlive)
         {
             TargetLost?.Invoke();
+            return;
+        }
+
+        // Nothing is being filtered, so drawing the overlay would only cost
+        // frames. Stay hidden until a filter is switched on.
+        if (_suppress)
+        {
+            SetVisible(false);
             return;
         }
 
@@ -149,6 +278,10 @@ public sealed class OverlayController : IDisposable
         }
 
         SetVisible(true);
+
+        // First time the fast overlay becomes visible, prove it does not eat
+        // clicks. If it does, rebuild as a layered window immediately.
+        if (!VerifyInputPasses(rect)) RebuildLayered(rect);
     }
 
     private NativeMethods.RECT _lastBounds;
@@ -165,11 +298,20 @@ public sealed class OverlayController : IDisposable
 
     private void SetVisible(bool visible)
     {
-        if (_window is null || visible == _visible) return;
+        if (_window is null) return;
+
+        // Belt and braces: a suppressed overlay must never be shown, even if a
+        // caller asks for it between two settings changes.
+        if (visible && _suppress) visible = false;
+
+        if (visible == _visible) return;
         _visible = visible;
 
         if (visible) _window.Show();
         else _window.Hide();
+
+        // A hidden overlay must not keep blitting fullscreen frames.
+        _engine.SetOutputPaused(_outputId, !visible);
     }
 
     public void Dispose()

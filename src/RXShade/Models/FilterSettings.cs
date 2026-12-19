@@ -220,106 +220,76 @@ public sealed class FilterSettings : ObservableObject
             case FilterPreset.Off:
                 break;
 
-            // Clean and legible. Aimed at actually playing: no colour shift, no
-            // blur, nothing that could hide a detail you need to see.
             case FilterPreset.Crisp:
-                FxaaEnabled = true; FxaaIntensity = 60;
-                SharpenEnabled = true; SharpenIntensity = 68;
-                ColorGradeEnabled = true; Saturation = 56; Contrast = 55;
+                FxaaEnabled = true; FxaaIntensity = 70;
+                SharpenEnabled = true; SharpenIntensity = 55;
+                ColorGradeEnabled = true; Saturation = 53; Contrast = 53;
                 break;
 
-            // Punchy and saturated - the "screenshot" look.
             case FilterPreset.Vivid:
-                SharpenEnabled = true; SharpenIntensity = 42;
-                BloomEnabled = true; BloomIntensity = 32; BloomThreshold = 70;
-                ColorGradeEnabled = true; Saturation = 74; Contrast = 60;
-                Temperature = 55; Vignette = 14;
+                FxaaEnabled = true; FxaaIntensity = 55;
+                SharpenEnabled = true; SharpenIntensity = 38;
+                BloomEnabled = true; BloomIntensity = 28; BloomThreshold = 74;
+                ColorGradeEnabled = true; Saturation = 65; Contrast = 56;
+                Temperature = 52; Vignette = 8;
                 break;
 
-            // Film emulation: desaturated, contrasty, soft edges, grain.
             case FilterPreset.Cinematic:
                 FxaaEnabled = true; FxaaIntensity = 72;
-                BloomEnabled = true; BloomIntensity = 26; BloomThreshold = 68;
-                FocusEnabled = true; FocusStrength = 46; FocusRadius = 44;
-                ColorGradeEnabled = true; Saturation = 43; Contrast = 63;
-                Temperature = 44; Vignette = 38;
-                ChromaticEnabled = true; ChromaticIntensity = 18;
-                GrainEnabled = true; GrainIntensity = 32; GrainCoarseness = 42;
+                BloomEnabled = true; BloomIntensity = 24; BloomThreshold = 74;
+                FocusEnabled = true; FocusStrength = 30; FocusRadius = 52;
+                ColorGradeEnabled = true; Saturation = 46; Contrast = 58;
+                Temperature = 47; Vignette = 24;
+                ChromaticEnabled = true; ChromaticIntensity = 8;
+                GrainEnabled = true; GrainIntensity = 12; GrainCoarseness = 24;
                 break;
 
-            // Heavy glow and a shallow sharp centre.
             case FilterPreset.Dreamy:
-                BloomEnabled = true; BloomIntensity = 72; BloomThreshold = 44;
-                FocusEnabled = true; FocusStrength = 64; FocusRadius = 30;
-                ColorGradeEnabled = true; Saturation = 62; Contrast = 46;
-                Temperature = 60; Vignette = 26;
-                ChromaticEnabled = true; ChromaticIntensity = 26;
+                BloomEnabled = true; BloomIntensity = 60; BloomThreshold = 56;
+                FocusEnabled = true; FocusStrength = 55; FocusRadius = 35;
+                ColorGradeEnabled = true; Saturation = 57; Contrast = 47;
+                Temperature = 56; Vignette = 14;
+                ChromaticEnabled = true; ChromaticIntensity = 10;
                 break;
 
-            // For dark games. Contrast below 50 pulls values towards mid-grey,
-            // which lifts crushed shadows instead of just raising brightness.
             case FilterPreset.Night:
-                FxaaEnabled = true; FxaaIntensity = 60;
-                SharpenEnabled = true; SharpenIntensity = 52;
-                BloomEnabled = true; BloomIntensity = 24; BloomThreshold = 76;
-                ColorGradeEnabled = true; Saturation = 46; Contrast = 41;
-                Temperature = 43; Vignette = 18;
+                FxaaEnabled = true; FxaaIntensity = 65;
+                SharpenEnabled = true; SharpenIntensity = 42;
+                BloomEnabled = true; BloomIntensity = 20; BloomThreshold = 80;
+                HdrEnabled = true; HdrExposure = 54; HdrPunch = 18;
+                HdrHighlights = 28; HdrShadows = 65; HdrVibrance = 12;
+                ColorGradeEnabled = true; Saturation = 47; Contrast = 44;
+                Temperature = 47; Vignette = 0;
                 break;
 
-            // A polished floor: a pure crisp mirror with no sheen and no ripple.
-            // Values dialled in by hand in-game rather than derived from the
-            // synthetic test scene, which is what actually reads correctly on
-            // Doors' hard interiors.
             case FilterPreset.Mirror:
                 FxaaEnabled = true; FxaaIntensity = 65;
-
                 ReflectionEnabled = true;
-                ReflectionSheen = 0;          // mirror only; streaks off
-                ReflectionIntensity = 100;    // mirrored band at full
-                ReflectionHorizon = 55;
-                ReflectionShine = 65;
-                ReflectionWave = 0;           // dead flat surface
-                ReflectionSharpness = 100;    // fully crisp reflection
-
-                BloomEnabled = true; BloomIntensity = 30; BloomThreshold = 40;
-
-                HdrEnabled = true;
-                HdrExposure = 26;
-                HdrPunch = 0;
-                HdrHighlights = 19;
-                HdrShadows = 0;
-                HdrVibrance = 37;
+                ReflectionSheen = 0; ReflectionIntensity = 100;
+                ReflectionHorizon = 55; ReflectionShine = 45;
+                ReflectionWave = 0; ReflectionSharpness = 100;
+                BloomEnabled = true; BloomIntensity = 20; BloomThreshold = 70;
+                HdrEnabled = true; HdrExposure = 44; HdrPunch = 12;
+                HdrHighlights = 24; HdrShadows = 8; HdrVibrance = 20;
                 break;
 
-            // The same mirror, but moving and softened: ripple on the reflection
-            // and sheen across the surfaces, which is what separates standing
-            // water from polished stone.
             case FilterPreset.Water:
                 FxaaEnabled = true; FxaaIntensity = 65;
-
                 ReflectionEnabled = true;
-                ReflectionSheen = 55;         // light streaked across surfaces
-                ReflectionIntensity = 85;
-                ReflectionHorizon = 55;
-                ReflectionShine = 60;
-                ReflectionWave = 58;          // visible movement in the reflection
-                ReflectionSharpness = 38;     // softened, not a hard mirror
-
-                BloomEnabled = true; BloomIntensity = 34; BloomThreshold = 44;
-
-                ColorGradeEnabled = true; Saturation = 58; Contrast = 52;
-                Temperature = 43;             // cool cast, as water tends to read
-                Vignette = 16;
+                ReflectionSheen = 42; ReflectionIntensity = 85;
+                ReflectionHorizon = 55; ReflectionShine = 42;
+                ReflectionWave = 48; ReflectionSharpness = 42;
+                BloomEnabled = true; BloomIntensity = 26; BloomThreshold = 65;
+                ColorGradeEnabled = true; Saturation = 54; Contrast = 52;
+                Temperature = 46; Vignette = 10;
                 break;
 
-            // Tone-mapped, punchy and deep. The closest thing here to what a
-            // shader mod's "HDR" preset looks like.
             case FilterPreset.HDR:
                 FxaaEnabled = true; FxaaIntensity = 65;
-                SharpenEnabled = true; SharpenIntensity = 38;
-                BloomEnabled = true; BloomIntensity = 34; BloomThreshold = 68;
-                HdrEnabled = true; HdrExposure = 54; HdrPunch = 60;
-                HdrHighlights = 52; HdrShadows = 42; HdrVibrance = 58;
+                SharpenEnabled = true; SharpenIntensity = 30;
+                BloomEnabled = true; BloomIntensity = 22; BloomThreshold = 78;
+                HdrEnabled = true; HdrExposure = 53; HdrPunch = 42;
+                HdrHighlights = 46; HdrShadows = 38; HdrVibrance = 36;
                 break;
         }
     }

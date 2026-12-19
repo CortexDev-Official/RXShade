@@ -1,153 +1,122 @@
 # RXShade
 
-Real-time visual filters for the Roblox client, inspired by NVIDIA Freestyle.
+RXShade applies GPU filters to the Roblox window and displays the result in a click-through overlay.
 
-## What it does
+Version 1.0.4 Beta | CortexDev | [MIT license](LICENSE)
 
-RXShade captures the Roblox window, applies GPU shaders, and displays the result in a click-through overlay. It uses Windows screen capture, similar to OBS and Xbox Game Bar.
-
-It does **not** inject into Roblox, access another process's memory, change game files, or read your keyboard or mouse input.
-
-Some effects are approximations. Real reflections need scene depth data, which a screen capture does not provide, so **Fake Reflection** and **Focus** are marked `APPROX`.
+It uses Windows Graphics Capture. It does not inject code into Roblox, read or write Roblox's memory, modify game files, or hook keyboard and mouse input.
 
 ## Requirements
 
-- Windows 10 version 2004 (build 19041) or later; Windows 11 recommended.
-- Direct3D 11-compatible GPU.
-- Windows 11 build 22000+ to hide the yellow capture border.
+- Windows x64 and a Direct3D 11-compatible GPU.
+- A Windows edition supported by [.NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md). Windows 11 is recommended. The capture API needs build 19041 or later, but that does not make every Windows 10 edition supported.
 
-## Install
+The release includes the .NET runtime. You do not need to install it separately.
 
-Run `RXShadeSetup.exe`. It installs for your Windows user and does not need administrator rights or a separate .NET runtime. You can uninstall it from **Settings → Apps → Installed apps**.
+## Install and use
 
-## How to use
+Run `RXShadeSetup.exe`. It installs for your Windows account without administrator rights. To remove it, use **Settings > Apps > Installed apps**.
 
-1. Open `RXShade.exe`.
-2. Choose Roblox from the **Roblox window** menu. A running client is usually selected automatically.
+For the portable version, run `RXShade.exe` directly. It extracts native libraries to your temporary folder at startup. If extraction fails, use the installer instead.
+
+1. Open Roblox in Windowed or Borderless mode.
+2. Open RXShade and choose the game from the **Roblox window** menu.
 3. Click **Start**.
-4. Pick a preset or adjust the filters.
+4. Choose a preset or turn on individual filters.
 
-The overlay follows the Roblox window, hides when the game is minimised, and does not stay over other apps after Alt-Tab. RXShade only captures Roblox windows; it does not capture your whole desktop.
+The overlay follows the game window and hides when you minimize Roblox or switch to another app. Turning every filter off pauses capture and hides the overlay. Settings are saved between runs.
 
 ## Filters
 
-Each filter can be switched on or off and adjusted from 0–100%. Rows show their
-sliders only while the filter is on, so the list stays short.
+Turn a filter on to reveal its sliders. Values range from 0 to 100.
 
-| Filter | Effect |
+| Filter | What it changes |
 | --- | --- |
-| **Sharpness** | Makes details clearer while avoiding already-bright edges. |
-| **Anti-aliasing** | Smooths jagged edges (FXAA). |
-| **Bloom** | Adds a soft glow to bright areas. |
-| **Reflections** (`APPROX`) | Adds glossy highlights, light streaks, and a floor reflection. |
-| **Depth blur** (`APPROX`) | Blurs the image more toward the screen edges. |
-| **Tone mapping** | Adds film-like highlights, contrast, and colour depth (ACES). It cannot restore detail missing from the original SDR capture. |
-| **Colour grade** | Adjusts exposure, temperature, tint, contrast, saturation, and vignette. |
-| **Colour fringing** | Adds a subtle colour fringe near the edges. |
-| **Film grain** | Adds moving film-style grain. |
+| Sharpness | Sharpens detail with contrast-adaptive sharpening. |
+| Anti-aliasing | Smooths jagged edges with FXAA. |
+| Bloom | Spreads light around bright areas. |
+| Reflections | Adds highlights, light streaks, and a mirrored band below a chosen horizon. |
+| Depth blur | Softens the edges while keeping the center clearer. |
+| Tone mapping | Adjusts exposure, shadows, highlights, local contrast, and vibrance. |
+| Colour grade | Adjusts temperature, contrast, saturation, and vignette. |
+| Colour fringing | Separates color channels near the screen edges. |
+| Film grain | Adds animated monochrome grain. |
 
-Presets: `Crisp`, `Vivid`, `Cinematic`, `Dreamy`, `Night`, `Mirror`, `Water`, and
-`HDR`. Each preset writes every filter value, so the same preset gives the same
-result each time. Choosing one lights its chip; changing any filter afterwards
-clears the chip, because the preset no longer describes what is on screen. Your
-filters and preset are remembered between sessions.
+Reflections and depth blur are marked `APPROX` because the capture has no scene-depth data. RXShade cannot identify floors or measure the distance to objects. The `HDR` preset adjusts an SDR image; it does not add HDR output or recover clipped detail.
 
-`Mirror` and `Water` are the two floor effects. **Mirror** is a dead-flat,
-fully sharp reflection for polished indoor surfaces. **Water** ripples and
-softens the reflection and streaks light across surfaces.
+Presets: `Crisp`, `Vivid`, `Cinematic`, `Dreamy`, `Night`, `Mirror`, `Water`, and `HDR`. Selecting one replaces all filter values. A manual edit clears its selection. **Reset all** restores the defaults and turns every filter off.
 
-## Fake Reflection tips
+### Adjusting reflections
 
-The effect has three parts: **Wet sheen** adds light streaks across the screen,
-**Surface gloss** adds small highlights to objects, and **Mirror strength**
-reflects the scene below the horizon line. **Reflection detail** controls how
-much sharpness survives in the mirrored image — high reads as polished marble,
-low as rough or wet concrete.
+`Mirror` uses a flat reflection. `Water` adds ripples and blur. Place **Horizon** where the floor begins, then adjust **Mirror strength** and **Reflection detail**. A misplaced horizon can mirror the floor back onto itself.
 
-For a good result, start with Wet sheen, adjust Surface gloss, then place the Horizon where the floor meets objects. Use Mirror strength to set reflection strength, Reflection detail for how sharp the mirror is, and Ripple for water-like movement. The effect is most convincing in open rooms; in corridors, Wet sheen usually does more of the work.
+**Wet sheen** controls light streaks, **Surface gloss** controls small highlights, and **Ripple** adds movement. These controls do not change the game's materials or lighting.
 
-Reflection strength adapts to the surface brightness, helping prevent bright scenes from washing out.
+## Recording with OBS
 
-## How it works
+OBS Window Capture of Roblox does not include the separate RXShade overlay. Display Capture includes it, but also records the rest of that display.
 
-```text
-Windows.Graphics.Capture
-          ↓
-   D3D11 filter pipeline
-          ↓
- Overlay + in-app preview
-```
+## Troubleshooting
 
-Capture and shaders use the same D3D11 device, and frames stay in GPU memory. Rendering runs on a worker thread so changing sliders does not block the UI. Shaders are compiled at startup, usually in about 200 ms. The overlay uses a bitblt swap chain because layered windows do not support the flip model used by DXGI.
+- **Roblox is missing from the menu:** open the menu again after the game starts.
+- **The overlay is missing:** keep Roblox or RXShade active and make sure the game is not minimized.
+- **The picture is black:** use Windowed or Borderless mode and restart capture. Protected content cannot be captured.
+- **A yellow border appears:** this is Windows' capture indicator. Hiding it requires Windows 11 build 22000 or later and capture permission; it cannot be hidden on Windows 10.
+- **FPS is low or capped:** check Roblox's frame-rate cap and the footer's delivered/rendered counters. RXShade cannot render frames the game does not produce.
+- **The wrong GPU is listed:** RXShade uses the adapter driving the display. Check the monitor connections and the adapter list in the self-test.
 
-## Performance test
+Errors are logged to `%LOCALAPPDATA%\RXShade\error.log`. Saved settings are in `%LOCALAPPDATA%\RXShade\preferences.txt`.
 
-Run this command to test capture and rendering:
+## Build from source
+
+Install the .NET 10 SDK for Windows x64. From the folder containing this README, run:
 
 ```powershell
-.\dist\RXShade.exe --selftest 3
+.\build.ps1
 ```
 
-The test checks capture alone, passthrough, all 14 filter passes, the click-through overlay, and each preset. It compares frames delivered by Windows with frames RXShade renders, which helps show whether a limit comes from the game or the filter pipeline.
+This produces the portable `dist\RXShade.exe` and the folder build in `dist\app`. Keep native-library extraction enabled for the portable build. The folder build does not extract libraries at startup.
 
-Example results on Intel UHD 770 at 1920×1080:
+To build the installer, install Inno Setup 6 and run:
 
-| Test | Result |
-| --- | --- |
-| Passthrough | 50.1 rendered / 50.1 delivered FPS |
-| All 14 passes | 6.0–10.4 ms per frame (about 96–166 FPS) |
-| Cinematic | 5.3–5.6 ms per frame |
-| Vivid | 2.6 ms per frame |
-| Crisp | 3.1 ms per frame |
-| Overlay | 73–76 frames in 1.5 seconds |
+```powershell
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" installer\RXShade.iss
+```
 
-Results vary by system. The roughly 50 FPS passthrough result was the desktop's update rate, not a pipeline limit. Normal presets use fewer than 14 passes and took 2.6–5.6 ms per frame in this test.
+Adjust the compiler path if Inno Setup is installed elsewhere. The output is `dist\RXShadeSetup.exe`, packaged from `dist\app`.
 
-To test cropping for a specific window, use:
+Application code is in [src/RXShade](src/RXShade). Test harnesses are in [tests](tests).
+
+## Tests
+
+With Roblox running in a window:
 
 ```powershell
 .\dist\RXShade.exe --selftest 3 --window "Roblox"
 ```
 
-## Recording with OBS
+Keep Roblox focused during measurement. The test compares capture delivery with rendered frames and checks filter combinations, presets, and overlay presentation. Results marked with focus warnings are not valid performance measurements.
 
-OBS **Window Capture** on Roblox will not include RXShade's filters because the overlay is a separate window. Use **Display Capture** to record the filters, but note that it captures the whole screen. You can also capture the RXShade window to show its controls.
-
-## Offline filter test
-
-To render the filters on a sample scene without capturing your screen:
+To check synthetic images without capturing the screen:
 
 ```powershell
 .\dist\RXShade.exe --rendertest .\shots
 ```
 
-This writes PNGs for different filter combinations and is useful for checking visual changes.
+This writes PNGs and reports for corridor, bright-UI, and outdoor scenes, including small frames, cropping, and resizing. Failed checks return a nonzero exit code.
 
-## Troubleshooting
+For UI-state regressions without opening Roblox or loading saved preferences:
 
-- **Errors:** check `%LOCALAPPDATA%\RXShade\error.log`.
-- **Overlay missing:** make sure Roblox is not minimised and Roblox or RXShade is the active app.
-- **Yellow border:** Windows shows this capture indicator. RXShade can hide it on Windows 11 build 22000+ after capture permission is granted; it cannot be removed on Windows 10.
-- **Roblox not listed:** open the window menu again after launching the game.
-- **Black output:** try another Roblox window or restart the client. Protected content cannot be captured.
-- **Using integrated graphics:** RXShade uses the GPU connected to your display. If your dedicated GPU says no monitor is attached in the self-test, your display cable may be plugged into the motherboard instead.
-- **Low or capped FPS:** RXShade cannot render frames the game does not produce. Check the footer's rendered/delivered FPS and run the self-test. In Roblox, set **Frame Rate Cap** to **Uncapped** or at least your monitor's refresh rate. Advanced users can also set `DFIntTaskSchedulerTargetFps` in the Roblox client's `ClientAppSettings.json`; RXShade does not edit Roblox files.
-
-## Project structure
-
-```text
-src/RXShade/
-  Capture/      Window capture
-  Graphics/     D3D11 and filter pipeline
-  Interop/      Windows interop
-  Models/       Settings and presets
-  Shaders/      HLSL filters
-  ViewModels/   MainViewModel
-  Views/        Overlay and UI
-installer/      Installer script
- tools/         Icon generation script
+```powershell
+dotnet run --project tests\ReleaseRegression\ReleaseRegression.csproj -c Release
 ```
 
-Released under the MIT License. See `LICENSE`.
+See [CaptureSmoke](tests/CaptureSmoke/README.md) for the off-screen capture checks. Synthetic checks do not measure Roblox performance. There is no current in-game FPS benchmark for this release.
 
-Built by **CortexDev**.
+## Rendering
+
+Capture and filtering share a D3D11 device. Frames stay in GPU memory, and rendering runs on a worker thread. Shaders compile at startup.
+
+The game overlay uses a layered click-through window with a bitblt swap chain. The renderer also supports DirectComposition, which the synthetic harness tests separately.
+
+Bloom combines a tight core with a broad halo at quarter resolution. Enabling every filter runs 18 pipeline passes before the final output blit; presets use fewer.

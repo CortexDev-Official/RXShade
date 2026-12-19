@@ -15,7 +15,7 @@ public sealed class CaptureTarget
     public string ClassName { get; init; } = string.Empty;
     public string ProcessName { get; init; } = string.Empty;
 
-    public string DisplayName => string.IsNullOrEmpty(ProcessName) ? Title : $"{Title}  —  {ProcessName}";
+    public string DisplayName => string.IsNullOrEmpty(ProcessName) ? Title : $"{Title}  -  {ProcessName}";
 
     public bool IsAlive => NativeMethods.IsWindow(Handle);
 

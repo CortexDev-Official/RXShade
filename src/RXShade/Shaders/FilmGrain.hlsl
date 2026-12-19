@@ -1,16 +1,4 @@
-// Animated film grain.
-//
-// Params0 = (intensity, coarseness, 0, 0)
-//
-// Two details make grain read as film rather than as "video noise":
-//
-//  1. It is quantised into square cells sized in PIXELS, not UV. Without that,
-//     the grain would get finer as resolution rises and would look completely
-//     different at 1080p and 1440p.
-//
-//  2. It is weighted by luminance. Real film has almost no visible grain in
-//     blown-out highlights or crushed blacks - it peaks in the mid-tones.
-//     Uniform noise instantly looks synthetic, especially over a bright sky.
+// Monochrome film texture. Params0 = (intensity, coarseness, 0, 0).
 
 float Hash21(float2 p)
 {
@@ -28,18 +16,23 @@ float4 PSMain(PSInput input) : SV_Target
     if (intensity <= 0.0001)
         return float4(c, 1.0);
 
-    // Cell size 1..3.5 px. Larger cells read as faster/older film stock.
-    float cell = lerp(1.0, 3.5, saturate(Params0.y));
-    float2 grainCoord = floor(uv * SourceSize / cell);
+    float cell = lerp(1.0, 2.4, saturate(Params0.y));
+    float2 position = uv * SourceSize / cell;
+    float2 grid = floor(position);
+    float2 f = frac(position);
+    f = f * f * (3.0 - 2.0 * f);
+    float seed = frac(floor(Time * 24.0) * 0.6180339) * 128.0;
+    float2 shift = float2(seed, seed * 0.73);
+    float n00 = Hash21(grid + shift);
+    float n10 = Hash21(grid + float2(1.0, 0.0) + shift);
+    float n01 = Hash21(grid + float2(0.0, 1.0) + shift);
+    float n11 = Hash21(grid + 1.0 + shift);
+    float noise = lerp(lerp(n00, n10, f.x), lerp(n01, n11, f.x), f.y) - 0.5;
 
-    // A small per-frame seed rather than adding Time straight onto the
-    // coordinates: Time reaches 3600 and would destroy frac() precision.
-    float seed = frac(Time * 37.4159) * 128.0;
-    float noise = Hash21(grainCoord + seed) - 0.5;
-
-    float luma = Luma(max(c, 0.0));
-    float midtoneWeight = 1.0 - abs(saturate(luma) * 2.0 - 1.0);
-
-    c += noise * intensity * 0.22 * midtoneWeight;
-    return float4(saturate(c), 1.0);
+    float luma = saturate(Luma(max(c, 0.0)));
+    float midtoneWeight = 4.0 * luma * (1.0 - luma);
+    float headroom = max(min(min(c.r, min(c.g, c.b)), 1.0 - max(c.r, max(c.g, c.b))), 0.0);
+    float grain = noise * intensity * 0.12 * midtoneWeight;
+    c += clamp(grain, -headroom, headroom);
+    return float4(c, 1.0);
 }

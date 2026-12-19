@@ -16,7 +16,8 @@ struct PSInput
 };
 
 Texture2D SrcTexture : register(t0);   // primary input for the pass
-Texture2D AuxTexture : register(t1);   // secondary input (bloom composite)
+Texture2D AuxTexture : register(t1);
+Texture2D BloomCoreTexture : register(t2);
 
 SamplerState LinearClamp : register(s0);
 SamplerState PointClamp  : register(s1);

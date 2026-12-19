@@ -41,7 +41,7 @@ public partial class App : Application
 
         MessageBox.Show(
             $"{e.Exception.GetType().Name}\n\n{e.Exception.Message}\n\nDetails written to:\n{LogPath}",
-            "RXShade — unexpected error",
+            "RXShade - unexpected error",
             MessageBoxButton.OK,
             MessageBoxImage.Error);
     }

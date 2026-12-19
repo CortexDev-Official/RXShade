@@ -30,6 +30,23 @@ param(
 $ErrorActionPreference = 'Stop'
 $project = Join-Path $PSScriptRoot 'src\RXShade\RXShade.csproj'
 $folderDir = Join-Path $OutputDir 'app'
+$dotnet = $null
+$localDotnet = Join-Path $PSScriptRoot 'dist\sdk\dotnet.exe'
+$systemDotnet = Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+$candidates = @($localDotnet)
+if ($systemDotnet) { $candidates += $systemDotnet.Source }
+foreach ($candidate in $candidates) {
+    if (-not (Test-Path $candidate)) { continue }
+    $sdkVersion = & $candidate --version 2>$null
+    if ($LASTEXITCODE -eq 0 -and "$sdkVersion" -match '^10\.0\.\d+$') {
+        $dotnet = $candidate
+        break
+    }
+}
+if (-not $dotnet) {
+    throw 'The .NET 10 SDK is required. Install it from https://dotnet.microsoft.com/download/dotnet/10.0 or extract the official Windows x64 SDK to dist\sdk, then run build.ps1 again.'
+}
+Write-Host "Using .NET SDK $sdkVersion ($dotnet)"
 
 Write-Host 'RXShade build - CortexDev' -ForegroundColor Cyan
 Write-Host ('-' * 40)
@@ -41,7 +58,7 @@ if (Test-Path $folderDir) { Remove-Item $folderDir -Recurse -Force }
 # .NET 6, "dotnet publish" forces SelfContained=false unless -r or
 # --self-contained appears on the command line, silently overriding the
 # project property and producing a framework-dependent 9 MB exe instead.
-dotnet publish $project `
+& $dotnet publish $project `
     -c $Configuration `
     -r win-x64 `
     --self-contained true `
@@ -68,7 +85,7 @@ Write-Host "Portable: $exe  ($sizeMb MB)" -ForegroundColor Green
 Write-Host ''
 Write-Host 'Publishing folder build...' -ForegroundColor Cyan
 
-dotnet publish $project `
+& $dotnet publish $project `
     -c $Configuration `
     -r win-x64 `
     --self-contained true `

@@ -12,5 +12,11 @@
 
 float4 PSMain(PSInput input) : SV_Target
 {
-    return float4(SampleSrc(input.uv * UvScale + UvOffset), 1.0);
+    uint width, height;
+    SrcTexture.GetDimensions(width, height);
+    float2 halfTexel = 0.5 / float2(width, height);
+    float2 minimumUv = UvOffset + halfTexel;
+    float2 maximumUv = max(minimumUv, UvOffset + UvScale - halfTexel);
+    float2 uv = clamp(input.uv * UvScale + UvOffset, minimumUv, maximumUv);
+    return float4(SampleSrc(uv), 1.0);
 }

@@ -1,32 +1,24 @@
-// Chromatic aberration - transverse (lateral) only.
-//
-// Params0.x = amount 0..1
-//
-// Real lens CA scales with distance from the optical axis, so the offset is
-// weighted by radius. The frame centre stays perfectly sharp and the effect
-// only shows up towards the corners, which is what stops it reading as "the
-// image is broken" at low intensities.
-//
-// Kept deliberately subtle: the maximum offset is ~1.2% of frame width even at
-// 100%, because this effect competes directly with legibility of Roblox UI.
-
+// Peripheral lateral dispersion. Params0.x = amount 0..1.
 float4 PSMain(PSInput input) : SV_Target
 {
     float2 uv = input.uv;
+    float3 center = SampleSrc(uv);
     float amount = saturate(Params0.x);
-
     if (amount <= 0.0001)
-        return float4(SampleSrc(uv), 1.0);
+        return float4(center, 1.0);
 
-    float2 dir = uv - 0.5;
-    float radius = length(dir);
+    float2 radial = (uv - 0.5) * float2(Aspect, 1.0);
+    float radius = length(radial);
+    float cornerRadius = max(length(float2(Aspect, 1.0)) * 0.5, 1e-4);
+    float peripheral = smoothstep(0.25, 1.0, radius / cornerRadius);
+    float pixels = 1.6 * clamp(SourceSize.y / 1080.0, 0.75, 2.0);
+    float2 offset = radial / max(radius, 1e-4) * InvSourceSize;
+    offset *= pixels * amount * peripheral * peripheral;
 
-    // radius^2 falloff concentrates the split in the outer third of the frame.
-    float2 offset = dir * radius * amount * 0.012;
-
-    float r = SrcTexture.SampleLevel(LinearClamp, uv + offset, 0).r;
-    float g = SrcTexture.SampleLevel(LinearClamp, uv,          0).g;
-    float b = SrcTexture.SampleLevel(LinearClamp, uv - offset, 0).b;
-
-    return float4(r, g, b, 1.0);
+    float3 outer = SampleSrc(uv + offset);
+    float3 inner = SampleSrc(uv - offset);
+    float3 dispersed = float3(outer.r, center.g, inner.b);
+    float contrast = max(abs(Luma(outer) - Luma(center)), abs(Luma(inner) - Luma(center)));
+    float edgeProtection = 1.0 - 0.65 * smoothstep(0.08, 0.35, contrast);
+    return float4(lerp(center, dispersed, edgeProtection), 1.0);
 }

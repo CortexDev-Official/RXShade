@@ -1,72 +1,50 @@
-// Colour grading: exposure -> temperature/tint -> contrast -> saturation -> vignette.
-//
 // Params0 = (saturation, contrast, temperature, tint)
 // Params1 = (vignetteIntensity, vignetteRadius, vignetteSoftness, exposure)
-//
-// Order matters. Exposure and white balance are "camera" operations and belong
-// first, while they still act on something resembling scene light. Contrast and
-// saturation are "look" operations applied to the graded image. Vignette is
-// last because it is a lens artefact - it should darken the final picture, not
-// feed back into the contrast curve.
 
-// Stylistic temperature control, NOT a colorimetric white-balance transform.
-// A true white balance needs the source white point, which a screen capture
-// does not carry. Positive temp = warmer, negative = cooler.
-//
-// Applied in LINEAR light. A channel gain applied to display-encoded values
-// means different things at different points on the gamma curve, so the same
-// "warm" setting skews hue in shadows differently from highlights. Doing it in
-// linear keeps the shift consistent across the whole tonal range.
-float3 ApplyTemperature(float3 c, float temp, float tint)
+float3 GradeGamut(float3 chroma, float luminance)
 {
-    if (abs(temp) < 0.001 && abs(tint) < 0.001)
-        return c;
-
-    float3 linearColor = pow(max(c, 0.0), 2.2);
-
-    float3 warm  = float3(1.0 + 0.32 * temp, 1.0 + 0.02 * temp, 1.0 - 0.28 * temp);
-    float3 green = float3(1.0 - 0.07 * tint, 1.0 + 0.14 * tint, 1.0 - 0.07 * tint);
-    linearColor *= warm * green;
-
-    return pow(max(linearColor, 0.0), 1.0 / 2.2);
+    float hi = max(chroma.r, max(chroma.g, chroma.b));
+    float lo = min(chroma.r, min(chroma.g, chroma.b));
+    float scale = min(1.0, min((1.0 - luminance) / max(hi, 1e-5),
+                              luminance / max(-lo, 1e-5)));
+    return luminance + chroma * scale;
 }
 
 float4 PSMain(PSInput input) : SV_Target
 {
     float2 uv = input.uv;
-    float3 c = SampleSrc(uv);
+    float3 c = saturate(SampleSrc(uv) * Params1.w);
+    float y = Luma(c);
 
-    float saturation = Params0.x;
-    float contrast   = Params0.y;
-    float temp       = Params0.z;
-    float tint       = Params0.w;
+    float3 balance = float3(0.12, 0.008, -0.12) * Params0.z
+                   + float3(-0.035, 0.07, -0.035) * Params0.w;
+    balance -= Luma(balance);
+    float colorMask = 4.0 * y * (1.0 - y);
+    c = GradeGamut(c - y + balance * colorMask, y);
 
-    float vigIntensity = Params1.x;
-    float vigRadius    = Params1.y;
-    float vigSoftness  = Params1.z;
-    float exposure     = Params1.w;
-
-    c *= exposure;
-    c = ApplyTemperature(c, temp, tint);
-
-    // Pivot around mid-grey so contrast brightens highlights and deepens
-    // shadows symmetrically instead of just making the image brighter.
-    c = (c - 0.5) * contrast + 0.5;
-
-    float luma = Luma(max(c, 0.0));
-    c = lerp(luma.xxx, c, saturation);
-
-    if (vigIntensity > 0.0001)
+    // Shape luminance, then fit chroma as a whole instead of clipping channels.
+    float shaped = y;
+    if (abs(Params0.y - 1.0) > 0.0001)
     {
-        // Aspect-correct the distance so the vignette stays circular on
-        // ultrawide rather than stretching into an ellipse.
-        float2 d = uv - 0.5;
-        d.x *= Aspect;
-        float dist = length(d) * 1.41421356;
-
-        float v = smoothstep(vigRadius, max(vigRadius - vigSoftness, 1e-4), dist);
-        c *= lerp(1.0, v, vigIntensity);
+        float low = pow(y, Params0.y);
+        float high = pow(1.0 - y, Params0.y);
+        shaped = low / max(low + high, 1e-5);
     }
+    float3 chroma = c - y;
+    float range = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    float sat = Params0.x;
+    if (sat > 1.0)
+        sat = 1.0 + (sat - 1.0) * (1.0 - 0.65 * range);
+    c = GradeGamut(chroma * sat, shaped);
 
-    return float4(max(c, 0.0), 1.0);
+    if (Params1.x > 0.0001)
+    {
+        float2 d = (uv - 0.5) * float2(Aspect, 1.0);
+        float dist = length(d) / max(length(float2(Aspect, 1.0)) * 0.5, 1e-4);
+        float outer = max(Params1.y, 1e-4);
+        float inner = max(outer - max(Params1.z, 1e-4), 0.0);
+        float v = smoothstep(inner, outer, dist);
+        c *= 1.0 - v * saturate(Params1.x) * 0.7;
+    }
+    return float4(saturate(c), 1.0);
 }

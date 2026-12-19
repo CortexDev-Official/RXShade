@@ -50,11 +50,18 @@ static const float2 kRing8[8] =
 
 // Isolates the light sources. Squared so a lamp dominates and mid-tone walls
 // contribute almost nothing - otherwise the sheen turns into a grey haze.
+float ReflectionBounds(float2 uv)
+{
+    float2 border = min(uv, 1.0 - uv);
+    float2 fade = smoothstep(InvSourceSize, max(InvSourceSize * 3.0, 0.012), border);
+    return fade.x * fade.y;
+}
+
 float3 BrightPass(float2 uv, float threshold)
 {
     float3 c = SampleSrc(uv);
-    float weight = saturate((Luma(c) - threshold) / max(1.0 - threshold, 1e-4));
-    return c * weight * weight;
+    float weight = smoothstep(threshold, 1.0, Luma(c));
+    return c * weight * weight * ReflectionBounds(uv);
 }
 
 // Smears the bright content along the vertical axis. A glossy surface stretches
@@ -129,9 +136,9 @@ float4 PSMain(PSInput input) : SV_Target
         surround /= 8.0;
 
         // Only the part of the highlight that stands proud of its neighbours.
-        float3 specular = max(peak - surround * 0.6, 0.0);
-
-        result += specular * shineStrength * 2.2;
+        float3 specular = max(peak - surround * 0.85, 0.0);
+        float3 contribution = specular * shineStrength * 0.65;
+        result += contribution * (1.0 - result);
     }
 
     // ================= A) SCREEN-WIDE SURFACE SHEEN =================
@@ -169,7 +176,8 @@ float4 PSMain(PSInput input) : SV_Target
         // Floor is the most reflective surface in the room.
         float surfaceGloss = lerp(0.55, 1.0, floorness);
 
-        float3 contribution = sheen * sheenStrength * headroom * surfaceGloss;
+        float3 contribution = sheen * sheenStrength * headroom * surfaceGloss * 0.65
+                            * ReflectionBounds(sheenUv);
 
         // Hard ceiling so no single pixel can be driven to pure white even if
         // every other term lines up badly.
@@ -213,11 +221,20 @@ float4 PSMain(PSInput input) : SV_Target
         float2 radiusUv = float2(radius / max(Aspect, 1e-4), radius);
 
         float3 crisp = SampleSrc(srcUv);
-
-        float3 mirror = crisp * 0.24;
+        float crispWeight = ReflectionBounds(srcUv) * 0.24;
+        float3 mirror = crisp * crispWeight;
+        float totalWeight = crispWeight;
         [unroll]
         for (int i = 0; i < 12; i++)
-            mirror += SampleSrc(srcUv + kPoisson[i] * radiusUv) * (0.76 / 12.0);
+        {
+            float2 tapUv = srcUv + kPoisson[i] * radiusUv;
+            float valid = ReflectionBounds(tapUv)
+                        * (1.0 - smoothstep(horizon - 0.006, horizon, tapUv.y));
+            float weight = valid * (0.76 / 12.0);
+            mirror += SampleSrc(tapUv) * weight;
+            totalWeight += weight;
+        }
+        mirror /= max(totalWeight, 1e-5);
 
         // Blend detail back in. A blur gather always loses high frequencies no
         // matter how small the radius, so recovering them from the unblurred
@@ -233,12 +250,16 @@ float4 PSMain(PSInput input) : SV_Target
         float brightness = lerp(1.0, smoothstep(0.02, 0.65, luma), 0.55);
 
         // Fade where the mirrored source runs off the top of the frame.
-        float sourceValid = smoothstep(0.0, 0.06, srcUv.y);
-
-        float alpha = saturate(mirrorOpacity * fresnel * brightness * sourceValid);
+        float sourceValid = ReflectionBounds(srcUv) * smoothstep(0.0, 0.035, srcUv.y);
+        float horizonFade = smoothstep(0.0, max(InvSourceSize.y * 4.0, 0.018), below);
+        float highlightGuard = 1.0 - smoothstep(0.86, 0.995, Luma(base));
+        float alpha = saturate(mirrorOpacity * fresnel * brightness * sourceValid
+                             * horizonFade * highlightGuard);
 
         mirror *= lerp(1.0, 0.72, d);   // reflected light loses energy
-        result = lerp(result, mirror + (result - base), alpha);
+        float3 surfaceLight = saturate(result - base);
+        float3 reflected = mirror + (1.0 - mirror) * surfaceLight;
+        result = lerp(result, reflected, alpha);
     }
 
     return float4(max(result, 0.0), 1.0);

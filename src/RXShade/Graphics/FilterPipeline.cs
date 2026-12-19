@@ -82,6 +82,7 @@ public sealed class FilterPipeline : IDisposable
     private RenderTexture? _rtB;
     private RenderTexture? _bloomA;
     private RenderTexture? _bloomB;
+    private RenderTexture? _bloomCore;
     private int _width;
     private int _height;
 
@@ -307,12 +308,14 @@ public sealed class FilterPipeline : IDisposable
             SetEffectConstants(new Vector4(0, radius / bh, 0, 0));
             DrawPass(ShaderNames.BloomBlur, dst, src.Srv);
             (src, dst) = (dst, src);
+
+            if (radius == 1.0f)
+                DrawPass(ShaderNames.Blit, _bloomCore!, src.Srv);
         }
 
-        // Composite back at full resolution.
         SetFrameConstants(width, height, Vector2.One, Vector2.Zero, time);
         SetEffectConstants(new Vector4(settings.BloomIntensity * 1.6f, 0, 0, 0));
-        DrawPass(ShaderNames.BloomComposite, spare, current.Srv, src.Srv);
+        DrawPass(ShaderNames.BloomComposite, spare, current.Srv, src.Srv, _bloomCore!.Srv);
 
         newSpare = current;
         return spare;
@@ -393,7 +396,8 @@ public sealed class FilterPipeline : IDisposable
         string shaderName,
         RenderTexture target,
         ID3D11ShaderResourceView source,
-        ID3D11ShaderResourceView? aux = null)
+        ID3D11ShaderResourceView? aux = null,
+        ID3D11ShaderResourceView? bloomCore = null)
     {
         var ctx = _gfx.Context;
 
@@ -401,16 +405,14 @@ public sealed class FilterPipeline : IDisposable
         ctx.RSSetViewport(new Viewport(0, 0, target.Width, target.Height, 0, 1));
         ctx.PSSetShader(_shaders.GetPixelShader(shaderName));
         ctx.PSSetShaderResource(0, source);
-        if (aux is not null) ctx.PSSetShaderResource(1, aux);
-
+        ctx.PSSetShaderResource(1, aux!);
+        ctx.PSSetShaderResource(2, bloomCore!);
         ctx.Draw(3, 0);
 
-        // Unbind before the next pass: a texture cannot be an SRV and an RTV
-        // at the same time, and D3D silently drops one of the bindings if it is.
         ctx.PSSetShaderResource(0, null!);
         ctx.PSSetShaderResource(1, null!);
+        ctx.PSSetShaderResource(2, null!);
         ctx.UnsetRenderTargets();
-
         _passCount++;
     }
 
@@ -458,6 +460,7 @@ public sealed class FilterPipeline : IDisposable
         int bh = Math.Max(1, height / BloomDivisor);
         _bloomA = new RenderTexture(_gfx.Device, bw, bh, WorkingFormat);
         _bloomB = new RenderTexture(_gfx.Device, bw, bh, WorkingFormat);
+        _bloomCore = new RenderTexture(_gfx.Device, bw, bh, WorkingFormat);
     }
 
     private void DisposeTargets()
@@ -466,6 +469,7 @@ public sealed class FilterPipeline : IDisposable
         _rtB?.Dispose(); _rtB = null;
         _bloomA?.Dispose(); _bloomA = null;
         _bloomB?.Dispose(); _bloomB = null;
+        _bloomCore?.Dispose(); _bloomCore = null;
     }
 
     public void Dispose()

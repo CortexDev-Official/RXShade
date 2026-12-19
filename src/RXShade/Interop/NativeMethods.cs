@@ -263,6 +263,69 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
 
+    /// <summary>Window that would receive a click at a screen point, skipping transparent/hidden windows.</summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr WindowFromPoint(POINT pt);
+
+    /// <summary>
+    /// True when a window is running exclusive fullscreen.
+    ///
+    /// Windows.Graphics.Capture cannot read an exclusive-fullscreen surface: it
+    /// returns black frames and the compositor throttles delivery to roughly half
+    /// the refresh rate. Detecting it lets the UI say so instead of showing a
+    /// black overlay and a mystery framerate.
+    ///
+    /// Heuristic: no caption, no thick frame, and the window covers a monitor.
+    /// </summary>
+    public static bool IsExclusiveFullscreen(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero || !IsWindow(hWnd)) return false;
+
+        try
+        {
+            var style = (uint)GetWindowLongPtr(hWnd, GWL_STYLE).ToInt64();
+
+            const uint WS_CAPTION = 0x00C00000;
+            const uint WS_THICKFRAME = 0x00040000;
+
+            // A normal window has a caption or a resize frame; a fullscreen game
+            // has neither.
+            if ((style & WS_CAPTION) == WS_CAPTION) return false;
+            if ((style & WS_THICKFRAME) != 0) return false;
+
+            if (!GetWindowRect(hWnd, out RECT rect)) return false;
+            if (rect.Width < 640 || rect.Height < 480) return false;
+
+            IntPtr monitor = MonitorFromWindow(hWnd, 2 /* MONITOR_DEFAULTTONEAREST */);
+            if (monitor == IntPtr.Zero) return false;
+
+            var monitorInfo = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (!GetMonitorInfo(monitor, ref monitorInfo)) return false;
+
+            // Allow a couple of pixels of slop for borderless variants.
+            return Math.Abs(rect.Left - monitorInfo.rcMonitor.Left) <= 2 &&
+                   Math.Abs(rect.Top - monitorInfo.rcMonitor.Top) <= 2 &&
+                   Math.Abs(rect.Width - monitorInfo.rcMonitor.Width) <= 2 &&
+                   Math.Abs(rect.Height - monitorInfo.rcMonitor.Height) <= 2;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
     // ---- Window lifetime -----------------------------------------------
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

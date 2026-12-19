@@ -1,22 +1,14 @@
-// Bloom stage 3 - additive blend back onto the full-resolution frame.
-//
-// SrcTexture = original frame (full res)
-// AuxTexture = blurred bright-pass (quarter res, upsampled by the sampler)
-//
-// Params0.x = intensity
-//
-// NOTE ON "REFLECTIONS": boosting bright highlights like this is the closest a
-// capture-only tool can honestly get to a specular/reflection look. It is a
-// glow around already-bright pixels - it carries no scene information. See
-// FakeReflection.hlsl for the full explanation of why real SSR is impossible
-// from outside the engine.
-
 float4 PSMain(PSInput input) : SV_Target
 {
-    float2 uv = input.uv;
+    float3 base = max(SampleSrc(input.uv), 0.0);
+    if (Params0.x <= 0.0) return float4(base, 1.0);
 
-    float3 base  = SrcTexture.SampleLevel(LinearClamp, uv, 0).rgb;
-    float3 bloom = AuxTexture.SampleLevel(LinearClamp, uv, 0).rgb;
-
-    return float4(base + bloom * Params0.x, 1.0);
+    float3 halo = AuxTexture.SampleLevel(LinearClamp, input.uv, 0).rgb;
+    float3 core = BloomCoreTexture.SampleLevel(LinearClamp, input.uv, 0).rgb;
+    float diffuseGuard = 1.0 - smoothstep(0.08, 0.38, Luma(max(halo, 0.0)));
+    float3 scatter = max(lerp(core, halo, 0.38), 0.0) * Params0.x * diffuseGuard;
+    float3 linearBase = pow(base, 2.2);
+    float3 veil = 1.0 - exp(-scatter * 1.35);
+    float3 combined = linearBase + max(1.0 - linearBase, 0.0) * veil;
+    return float4(pow(max(combined, 0.0), 1.0 / 2.2), 1.0);
 }

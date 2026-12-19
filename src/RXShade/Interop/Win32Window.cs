@@ -78,17 +78,23 @@ public sealed class Win32Window : IDisposable
 
     /// <param name="forComposition">
     /// True builds the window for DirectComposition: no redirection surface, so
-    /// DWM composites our swap chain directly as a layer. This is dramatically
-    /// cheaper than WS_EX_LAYERED, which forces DWM to read and alpha-blend an
-    /// intermediate bitmap every single frame and drags the game's own
-    /// presentation rate down with it.
+    /// DWM composites our swap chain directly as a layer.
+    /// </param>
+    /// <param name="layered">
+    /// Only meaningful for a click-through window. False leaves WS_EX_LAYERED
+    /// off, which is what lets DXGI hand out a flip-model swap chain. The
+    /// layered path forces a bitblt swap chain, and its present costs enough
+    /// that on a 100 Hz display it misses every other vblank - locking output to
+    /// roughly 50 fps. Click-through is then carried by WS_EX_TRANSPARENT plus
+    /// WM_NCHITTEST returning HTTRANSPARENT.
     /// </param>
     public Win32Window(
         string title, int x, int y, int width, int height,
-        bool clickThrough, bool topMost, bool toolWindow, bool forComposition = false)
+        bool clickThrough, bool topMost, bool toolWindow,
+        bool forComposition = false, bool layered = true)
     {
         _clickThrough = clickThrough;
-        _isLayered = clickThrough && !forComposition;
+        _isLayered = clickThrough && layered && !forComposition;
         Width = Math.Max(1, width);
         Height = Math.Max(1, height);
 
@@ -103,8 +109,10 @@ public sealed class Win32Window : IDisposable
             // never arrives here in the first place.
             exStyle |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
 
-            // LAYERED and NOREDIRECTIONBITMAP are mutually exclusive.
-            exStyle |= forComposition ? WS_EX_NOREDIRECTIONBITMAP : WS_EX_LAYERED;
+            // LAYERED and NOREDIRECTIONBITMAP are mutually exclusive. Leaving
+            // both off is the fast flip-model path.
+            if (forComposition) exStyle |= WS_EX_NOREDIRECTIONBITMAP;
+            else if (layered) exStyle |= WS_EX_LAYERED;
         }
         if (topMost) exStyle |= WS_EX_TOPMOST;
         if (toolWindow) exStyle |= WS_EX_TOOLWINDOW;   // keeps it out of Alt-Tab
