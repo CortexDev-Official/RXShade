@@ -160,13 +160,29 @@ public sealed class FilterSettings : ObservableObject
     public double GrainIntensity { get => _grainIntensity; set => Apply(ref _grainIntensity, value, nameof(GrainIntensity)); }
     public double GrainCoarseness { get => _grainCoarseness; set => Apply(ref _grainCoarseness, value, nameof(GrainCoarseness)); }
 
+    // ---- Motion blur ------------------------------------------------
+    private bool _motionBlurEnabled;
+    private double _motionBlurIntensity = 50;
+
+    public bool MotionBlurEnabled
+    {
+        get => _motionBlurEnabled;
+        set => Apply(ref _motionBlurEnabled, value, nameof(MotionBlurEnabled));
+    }
+
+    public double MotionBlurIntensity
+    {
+        get => _motionBlurIntensity;
+        set => Apply(ref _motionBlurIntensity, value, nameof(MotionBlurIntensity));
+    }
+
     /// <summary>
     /// When false the pipeline short-circuits to a single blit, which is the
     /// true zero-cost passthrough path.
     /// </summary>
     public bool AnyEnabled =>
         SharpenEnabled || FxaaEnabled || BloomEnabled || ReflectionEnabled ||
-        FocusEnabled || HdrEnabled || ColorGradeEnabled || ChromaticEnabled || GrainEnabled;
+        FocusEnabled || HdrEnabled || ColorGradeEnabled || ChromaticEnabled || GrainEnabled || MotionBlurEnabled;
 
     /// <summary>
     /// Kept as a guard so a future filter cannot be added to the UI and then
@@ -214,6 +230,7 @@ public sealed class FilterSettings : ObservableObject
         ColorGradeEnabled = false; Saturation = 50; Contrast = 50; Temperature = 50; Vignette = 0;
         ChromaticEnabled = false; ChromaticIntensity = 25;
         GrainEnabled = false; GrainIntensity = 30; GrainCoarseness = 35;
+        MotionBlurEnabled = false; MotionBlurIntensity = 50;
 
         switch (preset)
         {
@@ -329,7 +346,9 @@ public sealed class FilterSettings : ObservableObject
         ChromaticIntensity = (float)(ChromaticIntensity / 100.0),
         GrainEnabled = GrainEnabled,
         GrainIntensity = (float)(GrainIntensity / 100.0),
-        GrainCoarseness = (float)(GrainCoarseness / 100.0)
+        GrainCoarseness = (float)(GrainCoarseness / 100.0),
+        MotionBlurEnabled = MotionBlurEnabled,
+        MotionBlurIntensity = (float)(MotionBlurIntensity / 100.0)
     };
 
     // ---- Persistence ---------------------------------------------------
@@ -342,7 +361,8 @@ public sealed class FilterSettings : ObservableObject
     {
         nameof(SharpenEnabled), nameof(FxaaEnabled), nameof(BloomEnabled),
         nameof(ReflectionEnabled), nameof(FocusEnabled), nameof(HdrEnabled),
-        nameof(ColorGradeEnabled), nameof(ChromaticEnabled), nameof(GrainEnabled)
+        nameof(ColorGradeEnabled), nameof(ChromaticEnabled), nameof(GrainEnabled),
+        nameof(MotionBlurEnabled)
     };
 
     private static readonly string[] ValueNames =
@@ -354,7 +374,8 @@ public sealed class FilterSettings : ObservableObject
         nameof(FocusStrength), nameof(FocusRadius),
         nameof(HdrExposure), nameof(HdrPunch), nameof(HdrHighlights), nameof(HdrShadows), nameof(HdrVibrance),
         nameof(Saturation), nameof(Contrast), nameof(Temperature), nameof(Vignette),
-        nameof(ChromaticIntensity), nameof(GrainIntensity), nameof(GrainCoarseness)
+        nameof(ChromaticIntensity), nameof(GrainIntensity), nameof(GrainCoarseness),
+        nameof(MotionBlurIntensity)
     };
 
     public Dictionary<string, string> SaveState()
@@ -450,7 +471,10 @@ public readonly record struct FilterSnapshot
     public float GrainIntensity { get; init; }
     public float GrainCoarseness { get; init; }
 
+    public bool MotionBlurEnabled { get; init; }
+    public float MotionBlurIntensity { get; init; }
+
     public bool AnyEnabled =>
         SharpenEnabled || FxaaEnabled || BloomEnabled || ReflectionEnabled ||
-        FocusEnabled || HdrEnabled || ColorGradeEnabled || ChromaticEnabled || GrainEnabled;
+        FocusEnabled || HdrEnabled || ColorGradeEnabled || ChromaticEnabled || GrainEnabled || MotionBlurEnabled;
 }
